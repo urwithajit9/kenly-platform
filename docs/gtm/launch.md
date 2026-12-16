@@ -1,7 +1,7 @@
 # Launch outline (after 3 tenants have live data)
 
 ## Show HN
-Title: Show HN: DevProof – free quizzes for developer docs, scored on the server
+Title: Show HN: Kenly – free quizzes for developer docs, scored on the server
 
 Body (keep it under 150 words):
 - What it is, in one line, and that it is free.

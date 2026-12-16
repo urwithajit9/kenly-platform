@@ -1,20 +1,20 @@
-# DevProof 3 — Frontend Structure & Stack (v3)
+# Kenly 3 — Frontend Structure & Stack (v3)
 
 Dec 17, 2026 · @Ajit-megaproject
 
-The web app (devproof-web) is a hand-maintained TanStack Start app rendered on the server on Cloudflare Workers. It was started in Lovable; Lovable is no longer part of development. The embeddable widget stays hand-built in devproof-platform.
+The web app (kenly-web) is a hand-maintained TanStack Start app rendered on the server on Cloudflare Workers. It was started in Lovable; Lovable is no longer part of development. The embeddable widget stays hand-built in kenly-platform.
 
 ## Scope
 
 | Surface | Lives in | Why |
 | --- | --- | --- |
-| Admin app: setup, quiz editor, questions, leads, analytics, settings, usage | devproof-web | Forms and tables over Supabase under RLS |
-| Public pages: home, embed guide, directory, verify, badge manage, privacy | devproof-web | Server-rendered, so each page carries its own social tags |
-| Hosted quiz and embed frame | devproof-web shell with the widget inside | One quiz runner for every surface |
-| Embeddable widget and React wrapper | devproof-platform | 12 KB budget, Shadow DOM, third-party CSP rules |
+| Admin app: setup, quiz editor, questions, leads, analytics, settings, usage | kenly-web | Forms and tables over Supabase under RLS |
+| Public pages: home, embed guide, directory, verify, badge manage, privacy | kenly-web | Server-rendered, so each page carries its own social tags |
+| Hosted quiz and embed frame | kenly-web shell with the widget inside | One quiz runner for every surface |
+| Embeddable widget and React wrapper | kenly-platform | 12 KB budget, Shadow DOM, third-party CSP rules |
 | Badge and social images | Worker (document 2) | Drawn on the server from the database |
 
-**The rule for the split.** Anything that runs on someone else's website, or that must be trusted, lives in the platform repository. Anything a tenant or visitor sees on devproof.dev lives in the web repository, which never changes the schema.
+**The rule for the split.** Anything that runs on someone else's website, or that must be trusted, lives in the platform repository. Anything a tenant or visitor sees on kenly.dev lives in the web repository, which never changes the schema.
 
 ## Stack
 
@@ -31,7 +31,7 @@ The web app (devproof-web) is a hand-maintained TanStack Start app rendered on t
 | Auth | Supabase Auth: GitHub and email magic link | PKCE flow; session in localStorage, no cookies |
 | Charts | Recharts, lazy-loaded on the analytics route | |
 | Fonts | Inter and JetBrains Mono, self-hosted with Fontsource | |
-| Hosting | Cloudflare Workers (the app) and Pages (`cdn.devproof.dev` for the widget) | Document 4 |
+| Hosting | Cloudflare Workers (the app) and Pages (`cdn.kenly.dev` for the widget) | Document 4 |
 | Testing | Vitest, Testing Library, Playwright with axe-core, bundle budgets | Last section |
 
 Configuration is public only: `VITE_API_URL`, `VITE_WEB_URL`, `VITE_WIDGET_URL`, `VITE_SUPABASE_URL`, `VITE_SUPABASE_ANON_KEY`.
@@ -56,7 +56,7 @@ Removed in v3: `/pricing` and `/app/billing`.
 ## Project structure
 
 ```text
-devproof-web/
+kenly-web/
   src/
     routes/                   file routes; routeTree.gen.ts is generated
     components/
@@ -86,20 +86,20 @@ The look stays Developer Dark Minimalist, with two fixes from the review: a ligh
 
 | Token | Dark | Light | Use |
 | --- | --- | --- | --- |
-| `--dp-bg` | #090D16 | #F8FAFC | Page background |
-| `--dp-surface` | #0F172A | #FFFFFF | Cards, modals, menus |
-| `--dp-border` | #1E293B | #E2E8F0 | Borders; dark glass uses rgba(255,255,255,0.08) |
-| `--dp-accent` | #6366F1 | #4F46E5 | Focus rings, progress bars, icons (non-text) |
-| `--dp-accent-text` | #818CF8 | #4F46E5 | Accent-coloured text and links |
-| `--dp-accent-fill` | #4F46E5 | #4F46E5 | Filled buttons with white text |
-| `--dp-success` | #10B981 | #047857 | Correct answers, valid badges |
-| `--dp-danger` | #F87171 | #B91C1C | Incorrect answers, revoked badges |
-| `--dp-text` | #F8FAFC | #0F172A | Headings, question text |
-| `--dp-muted` | #94A3B8 | #475569 | Secondary text |
+| `--kn-bg` | #090D16 | #F8FAFC | Page background |
+| `--kn-surface` | #0F172A | #FFFFFF | Cards, modals, menus |
+| `--kn-border` | #1E293B | #E2E8F0 | Borders; dark glass uses rgba(255,255,255,0.08) |
+| `--kn-accent` | #6366F1 | #4F46E5 | Focus rings, progress bars, icons (non-text) |
+| `--kn-accent-text` | #818CF8 | #4F46E5 | Accent-coloured text and links |
+| `--kn-accent-fill` | #4F46E5 | #4F46E5 | Filled buttons with white text |
+| `--kn-success` | #10B981 | #047857 | Correct answers, valid badges |
+| `--kn-danger` | #F87171 | #B91C1C | Incorrect answers, revoked badges |
+| `--kn-text` | #F8FAFC | #0F172A | Headings, question text |
+| `--kn-muted` | #94A3B8 | #475569 | Secondary text |
 
 **Why the extra accent tokens.** White text on v1's #6366F1 measures about 4.46:1, just under the 4.5:1 AA minimum for normal text, so filled buttons use #4F46E5 (about 6.3:1). #6366F1 as text on the dark background is about 4.4:1, so text uses #818CF8 (about 6.5:1). #6366F1 stays for non-text accents, which need 3:1.
 
-**Typography.** Hosted pages use Inter for the interface and JetBrains Mono for code, self-hosted. The widget downloads no fonts: it uses `ui-sans-serif, system-ui` and `ui-monospace, SFMono-Regular, Menlo, Consolas`, and a host can override with `--dp-font-ui` and `--dp-font-mono`.
+**Typography.** Hosted pages use Inter for the interface and JetBrains Mono for code, self-hosted. The widget downloads no fonts: it uses `ui-sans-serif, system-ui` and `ui-monospace, SFMono-Regular, Menlo, Consolas`, and a host can override with `--kn-font-ui` and `--kn-font-mono`.
 
 **Themes.** `data-theme` takes `auto`, `dark` or `light`; `auto` follows `prefers-color-scheme`. Dark stays the default for developer-facing pages.
 
@@ -154,37 +154,37 @@ The widget lives in `packages/widget` in the platform repository and is written 
 
 | Concern | Decision |
 | --- | --- |
-| Technology | Vanilla TypeScript custom element, `<devproof-quiz>`, with Shadow DOM and no framework |
+| Technology | Vanilla TypeScript custom element, `<kenly-quiz>`, with Shadow DOM and no framework |
 | Size budget | Core at or under 12 KB gzipped, enforced in CI (`pnpm size`); about 5.9 KB today with no lazy chunks needed |
 | Style isolation | Shadow DOM plus CSS variables; no global CSS |
-| Fonts | System stacks by default; override with `--dp-font-ui` and `--dp-font-mono` |
+| Fonts | System stacks by default; override with `--kn-font-ui` and `--kn-font-mono` |
 | Theming | `theme="auto"`, `"dark"` or `"light"`, and an `accent` attribute |
 | Modes | `inline` in the page, `modal` (bottom sheet below 640 px), and `page` for hosted use |
-| Network | Only `api.devproof.dev` (override with the `api` attribute); no cookies; the session token stays in memory; beacons use sendBeacon |
+| Network | Only `api.kenly.dev` (override with the `api` attribute); no cookies; the session token stays in memory; beacons use sendBeacon |
 | Failure | If the element cannot load or CSP blocks it, a plain link to the hosted quiz appears |
 | Strict-CSP hosts | An iframe at `/embed/{tenant}/{quiz}`; the frame forwards start, answer, complete, CTA and badge events to the parent origin, with completion reduced to score, band and passed |
 | Frameworks | Attributes or properties both work: `quiz`, `mode`, `theme`, `accent`, `api`, `web`, `label` (React 19 sets properties) |
 
 ```html
-<script src="https://cdn.devproof.dev/widget.js" defer></script>
-<devproof-quiz quiz="acme/env-mastery" mode="modal" theme="auto"></devproof-quiz>
+<script src="https://cdn.kenly.dev/widget.js" defer></script>
+<kenly-quiz quiz="acme/env-mastery" mode="modal" theme="auto"></kenly-quiz>
 ```
 
 ```tsx
-import { DevProofQuiz } from "@devproof/react";
+import { KenlyQuiz } from "@kenly/react";
 
-<DevProofQuiz quiz="acme/env-mastery" mode="inline" onComplete={(r) => console.log(r.scorePct)} />
+<KenlyQuiz quiz="acme/env-mastery" mode="inline" onComplete={(r) => console.log(r.scorePct)} />
 ```
 
-The element dispatches bubbling events: `devproof:start`, `devproof:answer`, `devproof:complete` (scorePct, band, passed, track), `devproof:cta-click` and `devproof:badge`. Tenants can forward these to their own analytics.
+The element dispatches bubbling events: `kenly:start`, `kenly:answer`, `kenly:complete` (scorePct, band, passed, track), `kenly:cta-click` and `kenly:badge`. Tenants can forward these to their own analytics.
 
 **What a host site must allow (CSP and CORS)**
 
 ```text
-script-src  https://cdn.devproof.dev
-connect-src https://api.devproof.dev
-img-src     https://api.devproof.dev        (badge images)
-frame-src   https://devproof.dev            (iframe mode only)
+script-src  https://cdn.kenly.dev
+connect-src https://api.kenly.dev
+img-src     https://api.kenly.dev        (badge images)
+frame-src   https://kenly.dev            (iframe mode only)
 ```
 
 The API answers CORS for any origin because it uses no cookies; a session started from a site that is not in the product's allowed origins is refused with 403 `origin_not_allowed`. Widget files are versioned: `/v1/widget.<hash>.js` is immutable for a year, and the short `widget.js` loader is cached for 5 minutes so fixes roll out quickly.
@@ -193,7 +193,7 @@ The API answers CORS for any origin because it uses no cookies; a session starte
 
 ## Workflow
 
-- Both repositories change only through pull requests; `main` of devproof-web deploys after review.
+- Both repositories change only through pull requests; `main` of kenly-web deploys after review.
 - The platform's deploy workflow opens a pull request here whenever the API contract changes, regenerating `src/lib/api/schema.d.ts`.
 - `src/lib/shared/` is copied from `packages/shared`; change it there first.
 - No SQL, migrations or secrets in this repository. Only the Supabase URL and anon key, which RLS makes safe.

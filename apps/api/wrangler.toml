@@ -1,8 +1,8 @@
-name = "devproof-api"
+name = "kenly-api"
 main = "src/index.ts"
 compatibility_date = "2026-12-01"
 compatibility_flags = ["nodejs_compat"]
-routes = [{ pattern = "api.devproof.dev", custom_domain = true }]
+routes = [{ pattern = "api.kenly.dev", custom_domain = true }]
 
 [[rules]]
 type = "Data"
@@ -15,13 +15,13 @@ globs = ["**/*.wasm"]
 fallthrough = true
 
 [vars]
-WEB_ORIGIN = "https://devproof.dev"
-API_ORIGIN = "https://api.devproof.dev"
+WEB_ORIGIN = "https://kenly.dev"
+API_ORIGIN = "https://api.kenly.dev"
 SUPABASE_URL = "https://YOUR-PROJECT.supabase.co"
-EMAIL_FROM = "DevProof <no-reply@devproof.dev>"
+EMAIL_FROM = "Kenly <no-reply@kenly.dev>"
 SESSIONS_ENABLED = "true"
 
-# Pooled Postgres connection to Supabase (create with: wrangler hyperdrive create devproof --connection-string=...)
+# Pooled Postgres connection to Supabase (create with: wrangler hyperdrive create kenly --connection-string=...)
 [[hyperdrive]]
 binding = "HYPERDRIVE"
 id = "REPLACE_WITH_HYPERDRIVE_ID"
@@ -41,8 +41,8 @@ crons = ["* * * * *", "0 * * * *", "15 3 * * *"]
 # TURNSTILE_SITE_KEY, RESEND_API_KEY, ALERT_EMAIL, and SUPABASE_JWT_SECRET only for legacy JWT projects.
 
 [env.staging]
-name = "devproof-api-staging"
-routes = [{ pattern = "api.staging.devproof.dev", custom_domain = true }]
-vars = { WEB_ORIGIN = "https://staging.devproof.dev", API_ORIGIN = "https://api.staging.devproof.dev", SUPABASE_URL = "https://YOUR-STAGING-PROJECT.supabase.co", EMAIL_FROM = "DevProof staging <no-reply@devproof.dev>", SESSIONS_ENABLED = "true" }
+name = "kenly-api-staging"
+routes = [{ pattern = "api.staging.kenly.dev", custom_domain = true }]
+vars = { WEB_ORIGIN = "https://staging.kenly.dev", API_ORIGIN = "https://api.staging.kenly.dev", SUPABASE_URL = "https://YOUR-STAGING-PROJECT.supabase.co", EMAIL_FROM = "Kenly staging <no-reply@kenly.dev>", SESSIONS_ENABLED = "true" }
 hyperdrive = [{ binding = "HYPERDRIVE", id = "REPLACE_WITH_STAGING_HYPERDRIVE_ID" }]
 triggers = { crons = ["* * * * *", "0 * * * *", "15 3 * * *"] }

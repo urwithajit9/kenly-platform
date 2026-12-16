@@ -115,11 +115,11 @@ export function buildOpenApi() {
     request: { query: z.object({ since: z.string().optional() }) },
     responses: { 200: json(z.object({ items: z.array(S.LeadExportItem) })), 401: err("Bad key") },
   });
-  r.registerComponent("securitySchemes", "apiKey", { type: "http", scheme: "bearer", description: "Tenant API key (dpk_...)" });
+  r.registerComponent("securitySchemes", "apiKey", { type: "http", scheme: "bearer", description: "Tenant API key (knk_...)" });
 
   return new OpenApiGeneratorV31(r.definitions).generateDocument({
     openapi: "3.1.0",
-    info: { title: "DevProof API", version: "1.0.0", description: "Public runtime API at api.devproof.dev" },
-    servers: [{ url: "https://api.devproof.dev" }],
+    info: { title: "Kenly API", version: "1.0.0", description: "Public runtime API at api.kenly.dev" },
+    servers: [{ url: "https://api.kenly.dev" }],
   });
 }

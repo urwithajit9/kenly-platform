@@ -111,7 +111,7 @@ begin
   insert into public.audit_log (tenant_id, actor, action, target) values (v_tenant, auth.uid(), 'quiz.archive', p_quiz::text);
 end $$;
 
--- Directory listing needs a published quiz and a proven domain; DevProof moderates 'pending'.
+-- Directory listing needs a published quiz and a proven domain; Kenly moderates 'pending'.
 create or replace function public.request_listing(p_quiz uuid) returns void
 language plpgsql security definer set search_path = public as $$
 declare v_tenant uuid; v_status text; v_verified timestamptz;

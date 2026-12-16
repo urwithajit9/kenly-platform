@@ -1,4 +1,4 @@
-// DevProof staff moderation. Connects with a privileged database URL (never shipped anywhere).
+// Kenly staff moderation. Connects with a privileged database URL (never shipped anywhere).
 //   MODERATION_DATABASE_URL=postgres://... pnpm moderate <command>
 import postgres from "postgres";
 

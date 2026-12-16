@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import "../src/widget";
 
 const meta = { tenant: "acme", tenant_name: "Acme", quiz: "env", title: "Env <Mastery>", description: null, product_name: "Env", product_url: "https://x", brand_color: "#4F46E5", logo_url: null, tracks: [{ track: "Beginner", questions: 2 }], pass_mark: 80, turnstile_site_key: null, listed: true };
-const start = { session_id: "11111111-1111-4111-8111-111111111111", token: "dps_x", expires_at: "", total: 2, questions: [
+const start = { session_id: "11111111-1111-4111-8111-111111111111", token: "kns_x", expires_at: "", total: 2, questions: [
   { position: 0, id: "a", text: "Q one?", options: ["<b>x</b>", "y"] },
   { position: 1, id: "b", text: "Q two?", options: ["p", "q"] },
 ] };
@@ -28,7 +28,7 @@ beforeEach(() => {
 });
 
 function mount() {
-  const el = document.createElement("devproof-quiz");
+  const el = document.createElement("kenly-quiz");
   el.setAttribute("quiz", "acme/env");
   el.setAttribute("api", "https://api.test");
   document.body.appendChild(el);
@@ -36,11 +36,11 @@ function mount() {
 }
 const $ = (el: Element, sel: string) => el.shadowRoot!.querySelector<HTMLElement>(sel)!;
 
-describe("<devproof-quiz>", () => {
+describe("<kenly-quiz>", () => {
   it("runs a full attempt, escapes content and emits events", async () => {
     const el = mount();
     const events: string[] = [];
-    for (const n of ["start", "answer", "complete"]) el.addEventListener(`devproof:${n}`, () => events.push(n));
+    for (const n of ["start", "answer", "complete"]) el.addEventListener(`kenly:${n}`, () => events.push(n));
     await tick();
     expect($(el, "h2").textContent).toBe("Env <Mastery>");
     $(el, '[data-a="start"]').click();
@@ -55,7 +55,7 @@ describe("<devproof-quiz>", () => {
       $(el, '[data-a="next"]').click();
       await tick();
     }
-    expect(calls.filter((c) => c.url.includes("/answers")).every((c) => c.auth === "Bearer dps_x")).toBe(true);
+    expect(calls.filter((c) => c.url.includes("/answers")).every((c) => c.auth === "Bearer kns_x")).toBe(true);
     expect($(el, "h2").textContent).toBe("Passed the Beginner track");
     expect($(el, "pre").textContent).toBe("npm i env");
     expect($(el, 'form[data-f="claim"]')).toBeTruthy();
@@ -64,7 +64,7 @@ describe("<devproof-quiz>", () => {
   });
 
   it("accepts configuration as properties, as React 19 sets them", () => {
-    const el = document.createElement("devproof-quiz") as HTMLElement & Record<string, string>;
+    const el = document.createElement("kenly-quiz") as HTMLElement & Record<string, string>;
     el.mode = "page";
     el.api = "https://api.test";
     el.quiz = "acme/env";
@@ -75,6 +75,6 @@ describe("<devproof-quiz>", () => {
     vi.stubGlobal("fetch", async () => new Response("", { status: 500 }));
     const el = mount();
     await tick(); await tick();
-    expect($(el, "a").getAttribute("href")).toBe("https://devproof.dev/q/acme/env");
+    expect($(el, "a").getAttribute("href")).toBe("https://kenly.dev/q/acme/env");
   });
 });

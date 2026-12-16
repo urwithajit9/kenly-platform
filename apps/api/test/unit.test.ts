@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { DEFAULT_QUIZ_CONFIG } from "@devproof/shared";
+import { DEFAULT_QUIZ_CONFIG } from "@kenly/shared";
 import { band, draw, median, optionOrder, pickCta, score, shuffle, toOriginal, toShown } from "../src/lib/scoring";
 import { canonical, newCode, signSnapshot, verifySnapshot, type Snapshot } from "../src/lib/cert";
 import { checkDisplayName } from "../src/lib/names";
@@ -67,7 +67,7 @@ describe("certificates", () => {
     track: "Expert", display_name: "Ada", score_pct: 88, total_questions: 8, issued_at: "2026-12-17T00:00:00Z",
   };
   it("codes match the database pattern", () => {
-    for (let i = 0; i < 100; i++) expect(newCode()).toMatch(/^dp_[a-z2-7]{26}$/);
+    for (let i = 0; i < 100; i++) expect(newCode()).toMatch(/^kn_[a-z2-7]{26}$/);
     expect(base32(new Uint8Array([0xff]))).toBe("74");
   });
   it("signs, verifies, detects tampering and supports rotation", async () => {
@@ -92,7 +92,7 @@ describe("display names", () => {
     }
   });
   it("sends doubtful names to review", () => {
-    expect(checkDisplayName("DevProof Official")).toMatchObject({ ok: true, needsReview: true });
+    expect(checkDisplayName("Kenly Official")).toMatchObject({ ok: true, needsReview: true });
   });
 });
 

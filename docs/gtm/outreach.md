@@ -1,7 +1,7 @@
 # Outreach templates
 
 Target: 30 small dev-tool teams and open-source maintainers whose docs get steady traffic.
-DevProof is free, so the ask is only their time and a short case study.
+Kenly is free, so the ask is only their time and a short case study.
 
 ## First email
 
@@ -9,7 +9,7 @@ Subject: A 5-question quiz for the {product} docs?
 
 Hi {first name},
 
-I maintain evnx and built DevProof, a free tool that adds a short quiz to developer docs. Readers
+I maintain evnx and built Kenly, a free tool that adds a short quiz to developer docs. Readers
 pick a track (5, 8 or 10 questions), get told what they missed with links to the right pages, and
 can opt in to hear from you. Scoring happens on the server, and the badge only claims what
 happened ("passed the Expert track, 88%").
@@ -24,7 +24,7 @@ sharing.
 Interested? A reply with "yes" is enough and I'll send a draft quiz.
 
 {name}
-evnx.dev · devproof.dev
+evnx.dev · kenly.dev
 
 ## Follow-up (one week later, once)
 
@@ -36,7 +36,7 @@ and I won't follow up again.
 
 ## Short DM (GitHub Discussions, Discord, X)
 
-Hi! I built DevProof, a free embeddable quiz for docs that shows readers what they misunderstood
+Hi! I built Kenly, a free embeddable quiz for docs that shows readers what they misunderstood
 and tells maintainers which questions trip people up. Would you try one on {product}? I'll draft
 the questions from your docs.
 

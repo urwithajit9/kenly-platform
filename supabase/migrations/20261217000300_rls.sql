@@ -22,7 +22,7 @@ create policy tenants_read on public.tenants for select to authenticated
 create policy tenants_update on public.tenants for update to authenticated
   using (id in (select public.auth_tenant_ids_with_role(array['owner'])))
   with check (id in (select public.auth_tenant_ids_with_role(array['owner'])));
--- session_ceiling and status are DevProof's to set, not the tenant's.
+-- session_ceiling and status are Kenly's to set, not the tenant's.
 revoke update on public.tenants from authenticated;
 grant update (name, consent_text, consent_text_version) on public.tenants to authenticated;
 
@@ -45,7 +45,7 @@ begin
   end loop;
 end $$;
 
--- Columns that only the database or DevProof may change.
+-- Columns that only the database or Kenly may change.
 revoke update on public.quizzes from authenticated;
 grant update (title, description, slug, config, product_id) on public.quizzes to authenticated;
 revoke insert on public.quizzes from authenticated;

@@ -31,7 +31,7 @@ export function randomBytes(n: number): Uint8Array {
   return crypto.getRandomValues(new Uint8Array(n));
 }
 
-/** 256-bit opaque token with a readable prefix, e.g. dps_... */
+/** 256-bit opaque token with a readable prefix, e.g. kns_... */
 export function randomToken(prefix: string): string {
   return `${prefix}_${base64url(randomBytes(32))}`;
 }

@@ -24,7 +24,7 @@ export async function deliverOne(f: typeof fetch, url: string, secret: string, p
   try {
     const res = await f(url, {
       method: "POST",
-      headers: { "content-type": "application/json", "DevProof-Signature": await signPayload(secret, body), "user-agent": "DevProof-Webhooks/1" },
+      headers: { "content-type": "application/json", "Kenly-Signature": await signPayload(secret, body), "user-agent": "Kenly-Webhooks/1" },
       body,
       signal: AbortSignal.timeout(10_000),
     });
@@ -59,7 +59,7 @@ export async function processDue(env: Bindings, deps: Deps, limit = 25): Promise
       if (owner?.email) {
         await sendEmail(env, deps, {
           to: owner.email,
-          subject: "A DevProof webhook delivery failed",
+          subject: "A Kenly webhook delivery failed",
           text: `We could not deliver a webhook to ${d.url} after ${MAX_ATTEMPTS} attempts (last status ${status || "no response"}). Check the endpoint in Settings.`,
         }).catch(() => {});
       }

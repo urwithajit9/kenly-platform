@@ -1,8 +1,8 @@
-# DevProof 1 — Overview, Flow, Business & Execution (v3)
+# Kenly 1 — Overview, Flow, Business & Execution (v3)
 
 Dec 17, 2026 · @Ajit-megaproject
 
-DevProof turns a dev tool's docs traffic into qualified leads through short quizzes scored on the server. v3 makes DevProof free for every product, drops Lovable from development, records the open decisions, and tracks what is built.
+Kenly turns a dev tool's docs traffic into qualified leads through short quizzes scored on the server. v3 makes Kenly free for every product, drops Lovable from development, records the open decisions, and tracks what is built.
 
 ## What changed from v2
 
@@ -13,12 +13,13 @@ DevProof turns a dev tool's docs traffic into qualified leads through short quiz
 | Lovable | Generated the web app; Pro plan while building | Not part of development; the web app is hand-maintained (ADR 0003) |
 | Widget | Hand-built, 12 KB budget | Unchanged: hand-built, about 6 KB gzipped today |
 | Region | Open question | US East |
+| Name | DevProof | Kenly, so the product is not limited to developer docs |
 | Social previews | A Worker rewrote HTML for a client-only app | The web app renders on the server and sets tags per route (ADR 0004) |
 | Worker to database | supabase-js over HTTPS | Hyperdrive with postgres.js (ADR 0001) |
 
 ## Goal
 
-DevProof's goal is to give a dev-tool team a measured path from docs visitor to qualified lead in under three minutes, and to prove that path works for tenants other than the founder's own product by week 14.
+Kenly's goal is to give a dev-tool team a measured path from docs visitor to qualified lead in under three minutes, and to prove that path works for tenants other than the founder's own product by week 14.
 
 | Metric | Target by week 14 | What it proves |
 | --- | --- | --- |
@@ -36,7 +37,7 @@ Non-goals: proctored or employer-grade testing, a general-purpose quiz builder, 
 
 ## The idea
 
-Developers read dev-tool docs but rarely learn what they misunderstood, and maintainers cannot see where readers get stuck. DevProof embeds a short quiz in the docs; the result screen diagnoses gaps, links to the right documentation, and recommends the product only where the score shows a relevant need.
+Developers read dev-tool docs but rarely learn what they misunderstood, and maintainers cannot see where readers get stuck. Kenly embeds a short quiz in the docs; the result screen diagnoses gaps, links to the right documentation, and recommends the product only where the score shows a relevant need.
 
 Three loops make it grow:
 
@@ -46,13 +47,13 @@ Three loops make it grow:
 
 ### What the badge claims, and what it does not
 
-v1 called a five-question, vendor-written quiz "verified technical competence." That overstates it and invites backlash, so DevProof describes only what happened.
+v1 called a five-question, vendor-written quiz "verified technical competence." That overstates it and invites backlash, so Kenly describes only what happened.
 
 | Badge says | Badge never says |
 | --- | --- |
 | "Passed the Expert track, 88%" with product, question count, date and tenant | "Certified", "Master Level certified", "verified competence" |
 | "Assessment authored by \[tenant name\]" | Anything implying an independent exam |
-| "Scored on the DevProof server" | Anything about proctoring |
+| "Scored on the Kenly server" | Anything about proctoring |
 
 ### Tracks and pass marks
 
@@ -73,12 +74,12 @@ The result screen also lists up to three missed questions, each with its explana
 
 ## Business model: free, with abuse limits
 
-DevProof is free for every product. There are no plans, prices, checkout or invoices. It exists to grow evnx and dotenv.space's reach and to prove the quiz-to-lead path; revenue is not a goal for now.
+Kenly is free for every product. There are no plans, prices, checkout or invoices. It exists to grow evnx and dotenv.space's reach and to prove the quiz-to-lead path; revenue is not a goal for now.
 
 | What every tenant gets | Limit | Why the limit exists |
 | --- | --- | --- |
 | Unlimited quizzes, leads, exports, webhooks, API keys, analytics | None | |
-| Quiz attempts | 10,000 per calendar month by default; DevProof can raise it per tenant | Protects the free tiers the service runs on |
+| Quiz attempts | 10,000 per calendar month by default; Kenly can raise it per tenant | Protects the free tiers the service runs on |
 | Session starts | 6 per minute per visitor (hashed IP and user agent) | Stops scripts |
 | Workspaces | 5 owned per person | Stops spam sign-ups |
 | Directory listing | After domain proof and moderation | Stops impersonation |
@@ -87,12 +88,12 @@ Owners are emailed at 80% and 100% of the monthly limit. At the limit, new attem
 
 **Cost to run.** About $31 per month once the first outside tenant is live: Supabase Pro $25, Cloudflare Workers Paid $5 (it includes Hyperdrive) and the domain at about $1 (document 4). During the build, Supabase and Workers free tiers bring it close to the domain cost alone. The founder pays it; there is no break-even target.
 
-**Go-to-market** (drafts in `devproof-platform/docs/gtm/`)
+**Go-to-market** (drafts in `kenly-platform/docs/gtm/`)
 
 1. **Tenant #1 case study.** Publish real numbers from dotenv.space and evnx, stating plainly that it is the founder's product.
-2. **Seed the directory.** 8 to 10 generic-topic quizzes published under DevProof's own name, with neutral documentation links and no product CTAs. The first, ".env files and secrets", is written (69 questions, every pool at the 3x minimum).
+2. **Seed the directory.** 8 to 10 generic-topic quizzes published under Kenly's own name, with neutral documentation links and no product CTAs. The first, ".env files and secrets", is written (69 questions, every pool at the 3x minimum).
 3. **Outbound to 30 targets.** Small dev-tool teams and open-source maintainers; the founder drafts their first questions in exchange for a short case study.
-4. **Badge loop.** Badges link back to the verify page, which says "scored on the DevProof server".
+4. **Badge loop.** Badges link back to the verify page, which says "scored on the Kenly server".
 5. **Launch posts.** Show HN, dev.to and relevant communities once three tenants have live data.
 
 **Directory trust rule.** A product is listed under its own name only after the tenant proves domain ownership with a DNS TXT record or meta tag, which blocks impersonation. Listings also pass a moderation check.
@@ -110,17 +111,17 @@ Phases, each ending at a gate:
 
 **Built (Dec 17, 2026)**
 
-- `devproof-platform`: 4 migrations with RLS on every table, seed data, 29 pgTAP isolation tests; Hono API with 22 integration tests against the real schema plus 13 unit tests; widget at about 6 KB gzipped with DOM tests; React wrapper; CI, deploy and backup workflows; decision records.
-- `devproof-web`: every public and admin screen wired to the API and Supabase, server-rendered social tags, demo mode without Supabase, pricing and billing removed, Lovable removed from the toolchain; route, rule and smoke tests pass, with axe and 320/390 px checks against a locally running API.
+- `kenly-platform`: 4 migrations with RLS on every table, seed data, 29 pgTAP isolation tests; Hono API with 22 integration tests against the real schema plus 13 unit tests; widget at about 6 KB gzipped with DOM tests; React wrapper; CI, deploy and backup workflows; decision records.
+- `kenly-web`: every public and admin screen wired to the API and Supabase, server-rendered social tags, demo mode without Supabase, pricing and billing removed, Lovable removed from the toolchain; route, rule and smoke tests pass, with axe and 320/390 px checks against a locally running API.
 
 **Next (needs accounts or people, not code)**
 
 1. Create Supabase production (Pro, US East) and staging projects; enable GitHub and email sign-in.
-2. Create the Cloudflare Hyperdrive config, Worker secrets, Pages projects for the web app and `cdn.devproof.dev`, and DNS.
+2. Create the Cloudflare Hyperdrive config, Worker secrets, Pages projects for the web app and `cdn.kenly.dev`, and DNS.
 3. Add GitHub secrets and the `production` environment with a required reviewer; push both repositories.
 4. Tag `v0.1.0`, run the smoke test on production, then set up Tenant #1 (dotenv.space) and publish the .env seed quiz.
 5. Review the seed quiz, write the next two (Git, HTTP caching), and start outreach.
-6. Have the privacy policy, tenant terms and data processing agreement reviewed; check the DevProof name and domain.
+6. Have the privacy policy, tenant terms and data processing agreement reviewed; check the Kenly name and domain.
 
 **Top risks**
 
@@ -147,10 +148,10 @@ Two repositories, joined by one typed API contract.
 | 4. Infrastructure | Services, cost, deploys, backups, runbook |
 
 ```text
-devproof-platform/          hand-written, pnpm monorepo
+kenly-platform/          hand-written, pnpm monorepo
   apps/api/                 Hono API on Cloudflare Workers (Hyperdrive to Postgres)
-  packages/widget/          <devproof-quiz> web component, 12 KB gzip budget
-  packages/react/           @devproof/react wrapper
+  packages/widget/          <kenly-quiz> web component, 12 KB gzip budget
+  packages/react/           @kenly/react wrapper
   packages/shared/          zod schemas, OpenAPI file, limits, question upload parser
   supabase/                 migrations, seed data, pgTAP tests
   scripts/                  db-test, validate-questions, backup
@@ -158,7 +159,7 @@ devproof-platform/          hand-written, pnpm monorepo
   docs/adr/                 decision records
   docs/gtm/                 seed quizzes, outreach, case study, launch
 
-devproof-web/               hand-maintained (started in Lovable)
+kenly-web/               hand-maintained (started in Lovable)
   src/routes/               TanStack file routes, server-rendered
   src/components/           admin, directory, quiz, verify, privacy, layout, brand, ui
   src/lib/                  api (generated client), repo (live and demo), auth, supabase
@@ -168,12 +169,13 @@ devproof-web/               hand-maintained (started in Lovable)
 
 ## Decisions (recorded Dec 17, 2026)
 
-- [x] **Pricing:** removed. DevProof is free; abuse limits only.
+- [x] **Pricing:** removed. Kenly is free; abuse limits only.
 - [x] **Payments:** none, so no Paddle or Lemon Squeezy.
 - [x] **Region:** one primary Supabase region in US East; an EU option can follow if tenants require it.
-- [x] **Widget:** hand-built in `devproof-platform`. Lovable is no longer used for anything.
-- [ ] **Name and domain:** DevProof and devproof.dev trademark and availability checks are deferred until before launch.
-- [ ] **Seed quizzes under DevProof's name:** assumed yes, since the first one is drafted; confirm before publishing.
+- [x] **Widget:** hand-built in `kenly-platform`. Lovable is no longer used for anything.
+- [x] **Name:** Kenly (decided Dec 17, 2026), replacing DevProof so the product can grow beyond developer docs. Code abbreviations follow it: `kn_` badge codes, `kns_`/`knk_`/`knm_`/`knr_` tokens, `--kn-*` CSS variables, `<kenly-quiz>`.
+- [ ] **Trademark and domain:** check Kenly in the USPTO, WIPO and KIPRIS databases (education and software classes) and register the domain before launch. The code assumes kenly.dev.
+- [ ] **Seed quizzes under Kenly's name:** assumed yes, since the first one is drafted; confirm before publishing.
 
 ## v1 review fixes
 

@@ -12,9 +12,9 @@ export interface Snapshot {
   issued_at: string; // ISO
 }
 
-/** dp_ + 26 base32 chars from 128 random bits. */
+/** kn_ + 26 base32 chars from 128 random bits. */
 export function newCode(): string {
-  return `dp_${base32(randomBytes(16)).slice(0, 26)}`;
+  return `kn_${base32(randomBytes(16)).slice(0, 26)}`;
 }
 
 export function canonical(s: Snapshot): string {

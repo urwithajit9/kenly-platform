@@ -20,7 +20,7 @@ importers:
 
   apps/api:
     dependencies:
-      '@devproof/shared':
+      '@kenly/shared':
         specifier: workspace:*
         version: link:../../packages/shared
       '@hono/zod-validator':
@@ -103,7 +103,7 @@ importers:
 
   packages/widget:
     devDependencies:
-      '@devproof/shared':
+      '@kenly/shared':
         specifier: workspace:*
         version: link:../shared
       esbuild:

@@ -9,7 +9,7 @@ export async function sendEmail(env: Bindings, deps: Deps, msg: { to: string; su
   const res = await deps.fetch("https://api.resend.com/emails", {
     method: "POST",
     headers: { authorization: `Bearer ${env.RESEND_API_KEY}`, "content-type": "application/json" },
-    body: JSON.stringify({ from: env.EMAIL_FROM ?? "DevProof <no-reply@devproof.dev>", to: msg.to, subject: msg.subject, text: msg.text }),
+    body: JSON.stringify({ from: env.EMAIL_FROM ?? "Kenly <no-reply@kenly.dev>", to: msg.to, subject: msg.subject, text: msg.text }),
   });
   if (!res.ok) throw new Error(`email failed: ${res.status}`);
 }

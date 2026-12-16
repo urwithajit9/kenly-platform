@@ -1,5 +1,5 @@
 // Run the API on Node for local development and end-to-end tests, without wrangler:
-//   DATABASE_URL=postgres://postgres@127.0.0.1:54322/postgres pnpm --filter @devproof/api dev:node
+//   DATABASE_URL=postgres://postgres@127.0.0.1:54322/postgres pnpm --filter @kenly/api dev:node
 // It also serves the widget bundle at /widget.js so the web app can load it locally.
 import { readFileSync } from "node:fs";
 import { createRequire } from "node:module";
@@ -38,4 +38,4 @@ root.route("/", createApp(() => deps));
 const port = Number(process.env.PORT ?? 8787);
 serve({ fetch: (req) => root.fetch(req, env), port });
 setInterval(() => void runCron("* * * * *", env, deps).catch(() => {}), 60_000);
-console.log(`DevProof API on http://localhost:${port}`);
+console.log(`Kenly API on http://localhost:${port}`);

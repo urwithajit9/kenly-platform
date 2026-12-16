@@ -3,7 +3,7 @@
 # Env: BACKUP_DATABASE_URL, BACKUP_PASSPHRASE, R2_BUCKET, AWS_ACCESS_KEY_ID, AWS_SECRET_ACCESS_KEY, R2_ENDPOINT
 set -euo pipefail
 stamp=$(date -u +%Y-%m-%d)
-file="devproof-${stamp}.dump"
+file="kenly-${stamp}.dump"
 pg_dump --format=custom --no-owner --no-privileges --schema=public --schema=auth "$BACKUP_DATABASE_URL" -f "$file"
 openssl enc -aes-256-cbc -pbkdf2 -iter 200000 -salt -in "$file" -out "$file.enc" -pass env:BACKUP_PASSPHRASE
 rm "$file"

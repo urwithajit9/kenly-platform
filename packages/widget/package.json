@@ -1,5 +1,5 @@
 {
-  "name": "@devproof/widget",
+  "name": "@kenly/widget",
   "version": "1.0.0",
   "private": true,
   "type": "module",
@@ -11,7 +11,7 @@
     "test": "vitest run"
   },
   "devDependencies": {
-    "@devproof/shared": "workspace:*",
+    "@kenly/shared": "workspace:*",
     "esbuild": "^0.25.0",
     "happy-dom": "^17.0.0",
     "typescript": "^5.7.0",

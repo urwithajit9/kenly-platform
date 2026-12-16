@@ -9,7 +9,7 @@ const hash = createHash("sha256").update(code).digest("hex").slice(0, 10);
 mkdirSync("dist/v1", { recursive: true });
 writeFileSync(`dist/v1/widget.${hash}.js`, code);
 // The loader is tiny and cached for 5 minutes, so fixes roll out quickly while the bundle stays immutable.
-writeFileSync("dist/widget.js", `(function(){var s=document.createElement("script");s.src="https://cdn.devproof.dev/v1/widget.${hash}.js";s.async=true;document.head.appendChild(s)})();\n`);
+writeFileSync("dist/widget.js", `(function(){var s=document.createElement("script");s.src="https://cdn.kenly.dev/v1/widget.${hash}.js";s.async=true;document.head.appendChild(s)})();\n`);
 writeFileSync("dist/widget.bundle.js", code);
 writeFileSync("dist/manifest.json", JSON.stringify({ file: `v1/widget.${hash}.js` }, null, 2));
 console.log(`built v1/widget.${hash}.js (${code.length} bytes)`);

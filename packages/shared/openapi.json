@@ -1,13 +1,13 @@
 {
   "openapi": "3.1.0",
   "info": {
-    "title": "DevProof API",
+    "title": "Kenly API",
     "version": "1.0.0",
-    "description": "Public runtime API at api.devproof.dev"
+    "description": "Public runtime API at api.kenly.dev"
   },
   "servers": [
     {
-      "url": "https://api.devproof.dev"
+      "url": "https://api.kenly.dev"
     }
   ],
   "components": {
@@ -30,7 +30,7 @@
       "apiKey": {
         "type": "http",
         "scheme": "bearer",
-        "description": "Tenant API key (dpk_...)"
+        "description": "Tenant API key (knk_...)"
       }
     },
     "schemas": {
