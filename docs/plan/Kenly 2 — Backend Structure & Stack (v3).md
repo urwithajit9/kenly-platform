@@ -34,6 +34,8 @@ The answer key, token hashes and scoring stay in the Worker and the database. Th
 
 ## Repository structure
 
+> Since the core/modules restructure, shared code lives in `apps/api/src/core/` and product code in `apps/api/src/modules/{leads,skills}/`; document 5 has the current layout. The tree below shows the earlier layout.
+
 ```text
 kenly-platform/
   apps/api/
