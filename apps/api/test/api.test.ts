@@ -1,0 +1,384 @@
+// Integration tests: the real Hono app against a freshly migrated and seeded Postgres.
+// Needs a local Postgres (see scripts/db-test.sh); set TEST_PG_ADMIN_URL to override.
+import { execFileSync } from "node:child_process";
+import { readFileSync } from "node:fs";
+import { createRequire } from "node:module";
+import { initWasm, Resvg } from "@resvg/resvg-wasm";
+import { SignJWT } from "jose";
+import postgres from "postgres";
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { createApp } from "../src/app";
+import type { Bindings, Deps } from "../src/env";
+import { runCron } from "../src/jobs";
+import { resetRateLimits } from "../src/lib/ratelimit";
+import { signPayload } from "../src/lib/webhooks";
+
+const require = createRequire(import.meta.url);
+const ADMIN = process.env.TEST_PG_ADMIN_URL ?? "postgres://postgres@127.0.0.1:54322/postgres";
+const DB = "devproof_api_test";
+const url = ADMIN.replace(/\/postgres$/, `/${DB}`);
+
+const env: Bindings = {
+  DATABASE_URL: url,
+  SUPABASE_URL: "http://localhost:54321",
+  SUPABASE_JWT_SECRET: "test-jwt-secret-that-is-at-least-32-characters",
+  BADGE_SIGNING_SECRET: "k1:test-badge-secret",
+  CLIENT_HASH_SECRET: "test-client-secret",
+  WEB_ORIGIN: "http://localhost:8080",
+  API_ORIGIN: "http://localhost:8787",
+};
+
+let sql: postgres.Sql;
+const emails: { to: string; subject: string; text: string }[] = [];
+const outbound: { url: string; init?: RequestInit }[] = [];
+let fakeFetch: (url: string, init?: RequestInit) => Promise<Response> = async () => new Response("ok");
+let deps: Deps;
+let app: ReturnType<typeof createApp>;
+let ipCounter = 1;
+
+function req(path: string, opts: { method?: string; body?: unknown; token?: string; origin?: string | null; ip?: string; env?: Partial<Bindings> } = {}) {
+  const headers: Record<string, string> = { "x-forwarded-for": opts.ip ?? "10.0.0.1", "user-agent": "vitest" };
+  if (opts.body !== undefined) headers["content-type"] = "application/json";
+  if (opts.token) headers.authorization = `Bearer ${opts.token}`;
+  if (opts.origin !== null) headers.origin = opts.origin ?? env.WEB_ORIGIN;
+  return app.request(path, { method: opts.method ?? (opts.body !== undefined ? "POST" : "GET"), headers, body: opts.body !== undefined ? JSON.stringify(opts.body) : undefined }, { ...env, ...opts.env });
+}
+
+const QUIZ_ID = "00000000-0000-4000-8000-000000000021";
+const TENANT_ID = "00000000-0000-4000-8000-000000000001";
+
+interface Started { session_id: string; token: string; total: number; questions: { position: number; id: string; text: string; options: string[] }[] }
+
+async function start(track = "Expert", ip = `10.1.0.${ipCounter++}`): Promise<Started & { ip: string }> {
+  const res = await req("/v1/sessions", { body: { quiz: "acme/env-mastery", track }, ip });
+  expect(res.status).toBe(201);
+  return { ...((await res.json()) as Started), ip };
+}
+
+/** The shown index of the correct option, worked out from the database for the test. */
+async function correctShown(sessionId: string, position: number): Promise<number> {
+  const [r] = await sql<{ correct_index: number; order: number[] }[]>`
+    select q.correct_index, s.option_orders -> ${position}::int as order
+    from sessions s join questions q on q.id = s.question_ids[${position + 1}] where s.id = ${sessionId}`;
+  return r!.order.indexOf(r!.correct_index);
+}
+
+async function answerAll(s: Started, wrong: number[] = [], ms = 5000) {
+  for (const q of s.questions) {
+    const right = await correctShown(s.session_id, q.position);
+    const chosen = wrong.includes(q.position) ? (right + 1) % q.options.length : right;
+    const res = await req(`/v1/sessions/${s.session_id}/answers`, { body: { position: q.position, chosen, ms }, token: s.token });
+    expect(res.status).toBe(200);
+  }
+}
+
+beforeAll(async () => {
+  const root = new URL("../../../", import.meta.url).pathname;
+  const admin = postgres(ADMIN, { max: 1, onnotice: () => {} });
+  await admin.unsafe(`drop database if exists ${DB} with (force)`);
+  await admin.unsafe(`create database ${DB}`);
+  await admin.end();
+  const psql = (file: string) => execFileSync("psql", ["-q", "-v", "ON_ERROR_STOP=1", "-d", url, "-f", file], { cwd: root, stdio: ["ignore", "ignore", "inherit"] });
+  psql("supabase/tests/local/bootstrap.sql");
+  for (const f of execFileSync("ls", ["supabase/migrations"], { cwd: root }).toString().trim().split("\n")) psql(`supabase/migrations/${f}`);
+  psql("supabase/seed.sql");
+
+  sql = postgres(url, { max: 4, onnotice: () => {} });
+  await initWasm(readFileSync(require.resolve("@resvg/resvg-wasm/index_bg.wasm")));
+  const fonts = ["DejaVuSans.ttf", "DejaVuSans-Bold.ttf", "DejaVuSansMono.ttf"].map((f) => readFileSync(require.resolve(`dejavu-fonts-ttf/ttf/${f}`)));
+  deps = {
+    sql,
+    fetch: ((u: string, init?: RequestInit) => (outbound.push({ url: String(u), init }), fakeFetch(String(u), init))) as typeof fetch,
+    renderPng: async (svg) => new Resvg(svg, { font: { fontBuffers: fonts, loadSystemFonts: false, defaultFontFamily: "DejaVu Sans" } }).render().asPng(),
+    sendEmail: async (m) => void emails.push(m),
+  };
+  app = createApp(() => deps);
+}, 60_000);
+
+afterAll(async () => {
+  await sql?.end();
+});
+
+beforeEach(() => {
+  resetRateLimits();
+  fakeFetch = async () => new Response("ok");
+});
+
+describe("public reads", () => {
+  it("serves quiz metadata without any answer data", async () => {
+    const res = await req("/v1/quizzes/acme/env-mastery");
+    expect(res.status).toBe(200);
+    const body = await res.json();
+    expect(body).toMatchObject({ tenant: "acme", quiz: "env-mastery", pass_mark: 80, listed: true });
+    expect(res.headers.get("cache-control")).toContain("s-maxage=300");
+    expect((await req("/v1/quizzes/acme/nope")).status).toBe(404);
+  });
+  it("lists the directory and filters by text", async () => {
+    const all = (await (await req("/v1/directory")).json()) as { items: { quiz: string; question_counts: Record<string, number> }[] };
+    expect(all.items.map((i) => i.quiz)).toContain("env-mastery");
+    expect(all.items[0]!.question_counts).toEqual({ Beginner: 15, Expert: 24, Master: 30 });
+    const none = (await (await req("/v1/directory?q=zzz")).json()) as { items: unknown[] };
+    expect(none.items).toHaveLength(0);
+  });
+  it("accepts sendBeacon-style text/plain beacons", async () => {
+    const res = await app.request("/v1/beacons", { method: "POST", headers: { "content-type": "text/plain", origin: "https://docs.example.com" },
+      body: JSON.stringify({ name: "quiz_view", quiz: "acme/env-mastery" }) }, env);
+    expect(res.status).toBe(204);
+    const [e] = await sql`select props from events where name = 'quiz_view' order by created_at desc limit 1`;
+    expect(e!.props).toMatchObject({ origin_host: "docs.example.com" });
+  });
+  it("answers CORS preflight for embeds", async () => {
+    const res = await app.request("/v1/sessions", { method: "OPTIONS", headers: { origin: "https://docs.example.com", "access-control-request-method": "POST" } }, env);
+    expect(res.headers.get("access-control-allow-origin")).toBe("https://docs.example.com");
+  });
+});
+
+describe("a full attempt", () => {
+  it("starts with shuffled options and no answer key", async () => {
+    const s = await start();
+    expect(s.total).toBe(8);
+    expect(new Set(s.questions.map((q) => q.id)).size).toBe(8);
+    expect(JSON.stringify(s)).not.toMatch(/correct_index|correct_option|"correct"/);
+    expect(s.token).toMatch(/^dps_/);
+  });
+
+  it("scores, issues a badge, verifies it and lets the holder manage it", async () => {
+    const s = await start();
+    await answerAll(s, [3]);
+
+    // Answers are final.
+    const right = await correctShown(s.session_id, 0);
+    const again = await req(`/v1/sessions/${s.session_id}/answers`, { body: { position: 0, chosen: right, ms: 5000 }, token: s.token });
+    expect(again.status).toBe(200);
+    const changed = await req(`/v1/sessions/${s.session_id}/answers`, { body: { position: 0, chosen: (right + 1) % 4 }, token: s.token });
+    expect(changed.status).toBe(409);
+
+    const done = await req(`/v1/sessions/${s.session_id}/complete`, { body: {}, token: s.token });
+    const result = (await done.json()) as Record<string, unknown> & { missed: { product_hook: string }[] };
+    expect(result).toMatchObject({ score_pct: 88, correct: 7, total: 8, passed: true, flagged: false, band: "80+", can_claim_badge: true });
+    expect((result.cta as { headline: string }).headline).toMatch(/ready/);
+    expect(result.missed.length).toBeLessThanOrEqual(1);
+    expect(result.consent_text).toContain("Acme Tools");
+    const repeat = (await (await req(`/v1/sessions/${s.session_id}/complete`, { body: {}, token: s.token })).json()) as Record<string, unknown>;
+    expect(repeat.score_pct).toBe(88);
+
+    const lead = await req(`/v1/sessions/${s.session_id}/lead`, { body: { email: "Dev@Example.com", consent: true }, token: s.token });
+    expect(lead.status).toBe(204);
+    const [l] = await sql`select email, consent_text_version from leads where email = 'dev@example.com'`;
+    expect(l).toBeTruthy();
+
+    const claim = await req(`/v1/sessions/${s.session_id}/certificate`, { body: { display_name: "Ada  Lovelace" }, token: s.token });
+    expect(claim.status).toBe(201);
+    const cert = (await claim.json()) as { code: string; manage_url: string };
+    expect(cert.code).toMatch(/^dp_[a-z2-7]{26}$/);
+    expect((await req(`/v1/sessions/${s.session_id}/certificate`, { body: { display_name: "Ada" }, token: s.token })).status).toBe(409);
+
+    const v = (await (await req(`/v1/verify/${cert.code}`)).json()) as Record<string, unknown>;
+    expect(v).toMatchObject({ state: "valid", display_name: "Ada Lovelace", track: "Expert", score_pct: 88, total_questions: 8, tenant_name: "Acme Tools" });
+
+    const svg = await req(`/v1/verify/${cert.code}/badge.svg`);
+    expect(svg.headers.get("content-type")).toContain("image/svg+xml");
+    expect(await svg.text()).toContain("Ada Lovelace");
+    const png = await req(`/v1/verify/${cert.code}/badge.png`);
+    expect(png.headers.get("content-type")).toBe("image/png");
+    const bytes = new Uint8Array(await png.arrayBuffer());
+    expect([...bytes.slice(1, 4)].map((b) => String.fromCharCode(b)).join("")).toBe("PNG");
+
+    const manageToken = new URLSearchParams(cert.manage_url.split("#")[1]).get("token")!;
+    expect((await req(`/v1/certificates/${cert.code}`, { method: "PATCH", body: { visibility: "private" }, token: "dpm_wrong" })).status).toBe(401);
+    const patched = await req(`/v1/certificates/${cert.code}`, { method: "PATCH", body: { visibility: "private" }, token: manageToken });
+    expect(patched.status).toBe(200);
+    expect(((await (await req(`/v1/verify/${cert.code}`)).json()) as { state: string }).state).toBe("private");
+
+    // A record edited in the database no longer verifies.
+    await sql`update certificates set visibility = 'public', score_pct = 100 where verification_code = ${cert.code}`;
+    expect(((await (await req(`/v1/verify/${cert.code}`)).json()) as { state: string }).state).toBe("altered");
+    await sql`update certificates set score_pct = 88 where verification_code = ${cert.code}`;
+
+    expect((await req(`/v1/verify/${cert.code}/report`, { body: { reason: "Not my badge" } })).status).toBe(204);
+    expect((await req(`/v1/certificates/${cert.code}`, { method: "DELETE", token: manageToken })).status).toBe(204);
+    expect(((await (await req(`/v1/verify/${cert.code}`)).json()) as { state: string }).state).toBe("unknown");
+  });
+
+  it("refuses to complete with unanswered questions", async () => {
+    const s = await start("Beginner");
+    const res = await req(`/v1/sessions/${s.session_id}/complete`, { body: {}, token: s.token });
+    expect(res.status).toBe(409);
+    expect(((await res.json()) as { error: { code: string } }).error.code).toBe("unanswered");
+  });
+
+  it("rejects bad tokens, unknown positions and expired sessions", async () => {
+    const s = await start("Beginner");
+    expect((await req(`/v1/sessions/${s.session_id}/answers`, { body: { position: 0, chosen: 0 }, token: "dps_nope" })).status).toBe(401);
+    expect((await req(`/v1/sessions/${s.session_id}/answers`, { body: { position: 9, chosen: 0 }, token: s.token })).status).toBe(400);
+    expect((await req(`/v1/sessions/${s.session_id}/answers`, { body: { position: 0, chosen: 9 }, token: s.token })).status).toBe(400);
+    await sql`update sessions set expires_at = now() - interval '1 minute' where id = ${s.session_id}`;
+    expect((await req(`/v1/sessions/${s.session_id}/answers`, { body: { position: 0, chosen: 0 }, token: s.token })).status).toBe(410);
+  });
+
+  it("flags fast answering and refuses a badge", async () => {
+    const s = await start("Beginner");
+    await answerAll(s, [], 300);
+    const r = (await (await req(`/v1/sessions/${s.session_id}/complete`, { body: {}, token: s.token })).json()) as Record<string, unknown>;
+    expect(r).toMatchObject({ passed: true, flagged: true, can_claim_badge: false });
+    expect((await req(`/v1/sessions/${s.session_id}/certificate`, { body: { display_name: "Speedy" }, token: s.token })).status).toBe(403);
+  });
+
+  it("flags a second attempt on the same track inside the cooldown", async () => {
+    const first = await start("Master");
+    const second = await start("Master", first.ip);
+    await answerAll(second);
+    const r = (await (await req(`/v1/sessions/${second.session_id}/complete`, { body: {}, token: second.token })).json()) as Record<string, unknown>;
+    expect(r).toMatchObject({ score_pct: 100, flagged: true, can_claim_badge: false });
+  });
+
+  it("refuses failing scores a badge but still gives the diagnostic", async () => {
+    const s = await start("Beginner");
+    await answerAll(s, [0, 1, 2]);
+    const r = (await (await req(`/v1/sessions/${s.session_id}/complete`, { body: {}, token: s.token })).json()) as { passed: boolean; band: string; missed: unknown[]; cta: { headline: string } };
+    expect(r.passed).toBe(false);
+    expect(r.band).toBe("<60");
+    expect(r.cta.headline).toMatch(/fundamentals/);
+    expect(r.missed.length).toBeGreaterThan(0);
+    expect((await req(`/v1/sessions/${s.session_id}/certificate`, { body: { display_name: "Ada" }, token: s.token })).status).toBe(403);
+  });
+});
+
+describe("guards", () => {
+  it("enforces the embed origin allowlist", async () => {
+    const res = await req("/v1/sessions", { body: { quiz: "acme/env-mastery", track: "Beginner" }, origin: "https://evil.example.net", ip: "10.9.0.1" });
+    expect(res.status).toBe(403);
+    expect(((await res.json()) as { error: { code: string } }).error.code).toBe("origin_not_allowed");
+    const ok = await req("/v1/sessions", { body: { quiz: "acme/env-mastery", track: "Beginner" }, origin: "http://localhost:3000", ip: "10.9.0.2" });
+    expect(ok.status).toBe(201);
+  });
+  it("rate-limits session starts per client", async () => {
+    const codes: number[] = [];
+    for (let i = 0; i < 8; i++) codes.push((await req("/v1/sessions", { body: { quiz: "acme/env-mastery", track: "Beginner" }, ip: "10.9.9.9" })).status);
+    expect(codes.filter((c) => c === 429).length).toBe(2);
+  });
+  it("stops at the monthly abuse ceiling", async () => {
+    const [{ n }] = (await sql`select tenant_month_sessions(${TENANT_ID}) as n`) as unknown as [{ n: number }];
+    await sql`update tenants set session_ceiling = ${n} where id = ${TENANT_ID}`;
+    const res = await req("/v1/sessions", { body: { quiz: "acme/env-mastery", track: "Beginner" }, ip: "10.9.0.3" });
+    expect(res.status).toBe(429);
+    expect(((await res.json()) as { error: { code: string } }).error.code).toBe("ceiling_reached");
+    await sql`update tenants set session_ceiling = null where id = ${TENANT_ID}`;
+  });
+  it("requires Turnstile when configured, and honours the kill switch", async () => {
+    const t = await req("/v1/sessions", { body: { quiz: "acme/env-mastery", track: "Beginner" }, ip: "10.9.0.4", env: { TURNSTILE_SECRET: "x" } });
+    expect(t.status).toBe(403);
+    fakeFetch = async () => Response.json({ success: true });
+    const t2 = await req("/v1/sessions", { body: { quiz: "acme/env-mastery", track: "Beginner", turnstile: "tok" }, ip: "10.9.0.5", env: { TURNSTILE_SECRET: "x" } });
+    expect(t2.status).toBe(201);
+    const k = await req("/v1/sessions", { body: { quiz: "acme/env-mastery", track: "Beginner" }, ip: "10.9.0.6", env: { SESSIONS_ENABLED: "false" } });
+    expect(k.status).toBe(503);
+  });
+  it("validates request bodies with the shared error shape", async () => {
+    const res = await req("/v1/sessions", { body: { quiz: "not a ref", track: "Guru" } });
+    expect(res.status).toBe(400);
+    expect(((await res.json()) as { error: { code: string } }).error.code).toBe("invalid_request");
+  });
+});
+
+describe("privacy requests", () => {
+  it("exports and deletes a person's data through an emailed link", async () => {
+    expect((await req("/v1/privacy/requests", { body: { email: "unknown@example.com", kind: "export" } })).status).toBe(202);
+    expect(emails.length).toBe(0);
+    await req("/v1/privacy/requests", { body: { email: "dev@example.com", kind: "export" } });
+    const token = emails.at(-1)!.text.match(/token=(dpr_[\w-]+)/)![1]!;
+    const exp = (await (await req("/v1/privacy/confirm", { body: { token } })).json()) as { data: { leads: unknown[] } };
+    expect(exp.data.leads).toHaveLength(1);
+    expect((await req("/v1/privacy/confirm", { body: { token } })).status).toBe(410);
+
+    await req("/v1/privacy/requests", { body: { email: "dev@example.com", kind: "delete" } });
+    const del = emails.at(-1)!.text.match(/token=(dpr_[\w-]+)/)![1]!;
+    expect((await req("/v1/privacy/confirm", { body: { token: del } })).status).toBe(200);
+    const [l] = await sql`select deleted_at from leads where email = 'dev@example.com'`;
+    expect(l!.deleted_at).not.toBeNull();
+  });
+});
+
+describe("admin, API keys, webhooks and jobs", () => {
+  const userId = "dddddddd-0000-4000-8000-000000000001";
+  let jwt: string;
+  beforeAll(async () => {
+    await sql`insert into auth.users (id, email) values (${userId}, 'owner@acme.example.com') on conflict do nothing`;
+    await sql`insert into tenant_members (tenant_id, user_id, role) values (${TENANT_ID}, ${userId}, 'owner') on conflict do nothing`;
+    jwt = await new SignJWT({ role: "authenticated" }).setProtectedHeader({ alg: "HS256" }).setSubject(userId)
+      .setAudience("authenticated").setExpirationTime("1h").sign(new TextEncoder().encode(env.SUPABASE_JWT_SECRET!));
+  });
+
+  it("refuses admin calls without a valid member token", async () => {
+    expect((await req("/v1/admin/api-keys", { body: { tenant_id: TENANT_ID, name: "x" } })).status).toBe(401);
+    const stranger = await new SignJWT({}).setProtectedHeader({ alg: "HS256" }).setSubject("eeeeeeee-0000-4000-8000-000000000001")
+      .setAudience("authenticated").setExpirationTime("1h").sign(new TextEncoder().encode(env.SUPABASE_JWT_SECRET!));
+    expect((await req("/v1/admin/api-keys", { body: { tenant_id: TENANT_ID, name: "x" }, token: stranger })).status).toBe(403);
+  });
+
+  it("creates an API key that exports leads", async () => {
+    const s = await start("Beginner");
+    await answerAll(s);
+    await req(`/v1/sessions/${s.session_id}/complete`, { body: {}, token: s.token });
+    await req(`/v1/sessions/${s.session_id}/lead`, { body: { email: "second@example.com", name: "Grace", consent: true }, token: s.token });
+    const created = (await (await req("/v1/admin/api-keys", { body: { tenant_id: TENANT_ID, name: "CRM" }, token: jwt })).json()) as { key: string };
+    expect(created.key).toMatch(/^dpk_/);
+    const leads = (await (await req("/v1/leads", { token: created.key })).json()) as { items: { email: string }[] };
+    expect(leads.items.map((i) => i.email)).toEqual(["second@example.com"]);
+    expect((await req("/v1/leads", { token: "dpk_wrong" })).status).toBe(401);
+  });
+
+  it("verifies a domain from a DNS TXT record", async () => {
+    const [p] = await sql<{ id: string; domain_token: string }[]>`
+      insert into products (tenant_id, name, target_url, domain) values (${TENANT_ID}, 'New', 'https://new.example.com', 'new.example.com')
+      returning id, domain_token`;
+    fakeFetch = async (u) => (u.includes("dns-query") ? Response.json({ Answer: [{ data: `"${p!.domain_token}"` }] }) : new Response(""));
+    const r = (await (await req(`/v1/admin/products/${p!.id}/verify-domain`, { body: {}, token: jwt })).json()) as { verified: boolean; method: string };
+    expect(r).toMatchObject({ verified: true, method: "dns" });
+  });
+
+  it("delivers signed webhooks and retries failures", async () => {
+    await sql`insert into webhook_endpoints (tenant_id, url, secret) values (${TENANT_ID}, 'https://hooks.example.com/dp', 'whsec')`;
+    const s = await start("Beginner");
+    await answerAll(s);
+    await req(`/v1/sessions/${s.session_id}/complete`, { body: {}, token: s.token });
+    await req(`/v1/sessions/${s.session_id}/lead`, { body: { email: "third@example.com", consent: true }, token: s.token });
+
+    fakeFetch = async () => new Response("down", { status: 500 });
+    expect(await runCron("* * * * *", env, deps)).toEqual({ sent: 0, failed: 0 });
+    const [d] = await sql<{ attempt: number; last_status: number }[]>`select attempt, last_status from webhook_deliveries`;
+    expect(d).toMatchObject({ attempt: 1, last_status: 500 });
+
+    await sql`update webhook_deliveries set next_attempt_at = now()`;
+    outbound.length = 0;
+    fakeFetch = async () => new Response("ok");
+    expect(await runCron("* * * * *", env, deps)).toEqual({ sent: 1, failed: 0 });
+    const call = outbound.find((o) => o.url.includes("hooks.example.com"))!;
+    const sig = (call.init!.headers as Record<string, string>)["DevProof-Signature"]!;
+    const ts = Number(sig.match(/t=(\d+)/)![1]);
+    expect(sig).toBe(await signPayload("whsec", call.init!.body as string, ts));
+    expect(JSON.parse(call.init!.body as string)).toMatchObject({ type: "lead.created", data: { email: "third@example.com" } });
+  });
+
+  it("rolls up stats, expires sessions and warns near the ceiling", async () => {
+    await sql`update sessions set expires_at = now() - interval '1 minute' where status = 'in_progress'`;
+    const hourly = (await runCron("0 * * * *", env, deps)) as { expired: number };
+    expect(hourly.expired).toBeGreaterThan(0);
+    const [stats] = await sql<{ starts: number; completes: number; passes: number; leads: number }[]>`
+      select sum(starts)::int as starts, sum(completes)::int as completes, sum(passes)::int as passes, sum(leads)::int as leads
+      from daily_stats where quiz_id = ${QUIZ_ID}`;
+    expect(stats!.starts).toBeGreaterThan(5);
+    expect(stats!.completes).toBeGreaterThan(3);
+    const [qs] = await sql<{ n: number }[]>`select count(*)::int as n from question_stats`;
+    expect(qs!.n).toBeGreaterThan(0);
+
+    const [{ n }] = (await sql`select tenant_month_sessions(${TENANT_ID}) as n`) as unknown as [{ n: number }];
+    await sql`update tenants set session_ceiling = ${Math.ceil(n / 0.85)} where id = ${TENANT_ID}`;
+    emails.length = 0;
+    const daily = (await runCron("15 3 * * *", env, deps)) as { warned: number };
+    expect(daily.warned).toBe(1);
+    expect(emails[0]!.subject).toMatch(/close to its monthly/);
+    expect(((await runCron("15 3 * * *", env, deps)) as { warned: number }).warned).toBe(0);
+    await sql`update tenants set session_ceiling = null where id = ${TENANT_ID}`;
+  });
+});
