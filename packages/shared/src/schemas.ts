@@ -1,0 +1,214 @@
+// Public API contract. These zod schemas validate requests in the Worker, type the widget,
+// and generate openapi.json, from which the web app's client is generated.
+import { extendZodWithOpenApi } from "@asteasolutions/zod-to-openapi";
+import { z } from "zod";
+
+extendZodWithOpenApi(z);
+
+export const Track = z.enum(["Beginner", "Expert", "Master"]).openapi("Track");
+export type Track = z.infer<typeof Track>;
+
+export const Band = z.enum(["<60", "60-79", "80+"]).openapi("Band");
+export type Band = z.infer<typeof Band>;
+
+const slug = z.string().regex(/^[a-z0-9][a-z0-9-]{1,62}$/);
+export const QuizRef = z
+  .string()
+  .regex(/^[a-z0-9][a-z0-9-]{1,62}\/[a-z0-9][a-z0-9-]{1,62}$/)
+  .openapi({ example: "acme/env-mastery", description: "tenant-slug/quiz-slug" });
+
+export const ErrorResponse = z
+  .object({ error: z.object({ code: z.string(), message: z.string() }) })
+  .openapi("Error");
+
+export const Cta = z
+  .object({
+    headline: z.string(),
+    body: z.string().nullable(),
+    type: z.enum(["link", "command", "signup"]),
+    label: z.string(),
+    value: z.string(),
+  })
+  .openapi("Cta");
+export type Cta = z.infer<typeof Cta>;
+
+export const QuizMeta = z
+  .object({
+    tenant: slug,
+    tenant_name: z.string(),
+    quiz: slug,
+    title: z.string(),
+    description: z.string().nullable(),
+    product_name: z.string(),
+    product_url: z.string(),
+    brand_color: z.string(),
+    logo_url: z.string().nullable(),
+    tracks: z.array(z.object({ track: Track, questions: z.number().int() })),
+    pass_mark: z.number().int(),
+    turnstile_site_key: z.string().nullable(),
+    listed: z.boolean(),
+  })
+  .openapi("QuizMeta");
+export type QuizMeta = z.infer<typeof QuizMeta>;
+
+export const StartSessionBody = z
+  .object({
+    quiz: QuizRef,
+    track: Track,
+    turnstile: z.string().max(4096).optional(),
+    utm: z.record(z.string().max(64), z.string().max(200)).optional(),
+  })
+  .openapi("StartSessionBody");
+export type StartSessionBody = z.infer<typeof StartSessionBody>;
+
+export const ServedQuestion = z
+  .object({ position: z.number().int(), id: z.string(), text: z.string(), options: z.array(z.string()) })
+  .openapi("ServedQuestion");
+
+export const StartSessionResponse = z
+  .object({
+    session_id: z.string().uuid(),
+    token: z.string(),
+    expires_at: z.string(),
+    total: z.number().int(),
+    questions: z.array(ServedQuestion),
+  })
+  .openapi("StartSessionResponse");
+export type StartSessionResponse = z.infer<typeof StartSessionResponse>;
+
+export const AnswerBody = z
+  .object({
+    position: z.number().int().min(0).max(49),
+    chosen: z.number().int().min(0).max(5),
+    ms: z.number().int().min(0).max(3_600_000).optional(),
+  })
+  .openapi("AnswerBody");
+export type AnswerBody = z.infer<typeof AnswerBody>;
+
+export const AnswerResponse = z
+  .object({ correct: z.boolean(), correct_option: z.number().int(), explanation: z.string().nullable() })
+  .openapi("AnswerResponse");
+export type AnswerResponse = z.infer<typeof AnswerResponse>;
+
+export const MissedQuestion = z
+  .object({
+    position: z.number().int(),
+    text: z.string(),
+    explanation: z.string().nullable(),
+    product_hook: z.string(),
+  })
+  .openapi("MissedQuestion");
+
+export const CompleteResponse = z
+  .object({
+    score_pct: z.number().int(),
+    correct: z.number().int(),
+    total: z.number().int(),
+    passed: z.boolean(),
+    flagged: z.boolean(),
+    band: Band,
+    cta: Cta.nullable(),
+    missed: z.array(MissedQuestion),
+    can_claim_badge: z.boolean(),
+    consent_text: z.string(),
+  })
+  .openapi("CompleteResponse");
+export type CompleteResponse = z.infer<typeof CompleteResponse>;
+
+export const LeadBody = z
+  .object({
+    email: z.string().email().max(254),
+    name: z.string().max(120).optional(),
+    consent: z.literal(true),
+  })
+  .openapi("LeadBody");
+
+export const DISPLAY_NAME_RE = /^[\p{L}\p{N} .'-]{1,60}$/u;
+export const CertificateClaimBody = z
+  .object({ display_name: z.string().min(1).max(60) })
+  .openapi("CertificateClaimBody");
+
+export const CertificateClaimResponse = z
+  .object({ code: z.string(), verify_url: z.string(), manage_url: z.string(), name_status: z.string() })
+  .openapi("CertificateClaimResponse");
+
+export const Visibility = z.enum(["unlisted", "public", "private"]).openapi("Visibility");
+export const CertificatePatchBody = z.object({ visibility: Visibility }).openapi("CertificatePatchBody");
+
+export const VerifyResponse = z
+  .object({
+    state: z.enum(["valid", "revoked", "private", "unknown", "altered"]),
+    code: z.string(),
+    display_name: z.string().nullable(),
+    tenant_name: z.string().nullable(),
+    product_name: z.string().nullable(),
+    quiz_title: z.string().nullable(),
+    track: Track.nullable(),
+    score_pct: z.number().int().nullable(),
+    total_questions: z.number().int().nullable(),
+    issued_at: z.string().nullable(),
+    visibility: Visibility.nullable(),
+    revoked_reason: z.string().nullable(),
+    image_url: z.string().nullable(),
+  })
+  .openapi("VerifyResponse");
+export type VerifyResponse = z.infer<typeof VerifyResponse>;
+
+export const DirectoryEntry = z
+  .object({
+    tenant: slug,
+    tenant_name: z.string(),
+    quiz: slug,
+    title: z.string(),
+    description: z.string().nullable(),
+    product_name: z.string(),
+    brand_color: z.string(),
+    question_counts: z.object({ Beginner: z.number(), Expert: z.number(), Master: z.number() }),
+    completions_30d: z.number().int(),
+    published_at: z.string().nullable(),
+  })
+  .openapi("DirectoryEntry");
+export type DirectoryEntry = z.infer<typeof DirectoryEntry>;
+
+export const DirectoryResponse = z.object({ items: z.array(DirectoryEntry) }).openapi("DirectoryResponse");
+
+export const PrivacyRequestBody = z
+  .object({ email: z.string().email().max(254), kind: z.enum(["delete", "export"]) })
+  .openapi("PrivacyRequestBody");
+export const PrivacyConfirmBody = z.object({ token: z.string().min(20).max(200) }).openapi("PrivacyConfirmBody");
+export const PrivacyConfirmResponse = z
+  .object({ kind: z.enum(["delete", "export"]), done: z.boolean(), data: z.unknown().optional() })
+  .openapi("PrivacyConfirmResponse");
+
+export const BeaconBody = z
+  .object({
+    name: z.enum(["quiz_view", "cta_click", "cert_share"]),
+    quiz: QuizRef.optional(),
+    code: z.string().max(40).optional(),
+    session_id: z.string().uuid().optional(),
+    props: z.record(z.string().max(40), z.union([z.string().max(200), z.number(), z.boolean()])).optional(),
+  })
+  .openapi("BeaconBody");
+
+export const ReportBody = z.object({ reason: z.string().min(3).max(500) }).openapi("ReportBody");
+
+export const DomainCheckResponse = z
+  .object({ verified: z.boolean(), method: z.enum(["dns", "meta"]).nullable(), token: z.string() })
+  .openapi("DomainCheckResponse");
+
+export const ApiKeyCreateBody = z
+  .object({ tenant_id: z.string().uuid(), name: z.string().min(1).max(60) })
+  .openapi("ApiKeyCreateBody");
+export const ApiKeyCreateResponse = z
+  .object({ id: z.string().uuid(), key: z.string(), prefix: z.string() })
+  .openapi("ApiKeyCreateResponse");
+
+export const LeadExportItem = z
+  .object({
+    email: z.string(),
+    name: z.string().nullable(),
+    consent_text_version: z.string(),
+    consent_at: z.string(),
+    created_at: z.string(),
+  })
+  .openapi("LeadExportItem");
