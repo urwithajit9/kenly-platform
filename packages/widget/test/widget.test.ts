@@ -1,0 +1,80 @@
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import "../src/widget";
+
+const meta = { tenant: "acme", tenant_name: "Acme", quiz: "env", title: "Env <Mastery>", description: null, product_name: "Env", product_url: "https://x", brand_color: "#4F46E5", logo_url: null, tracks: [{ track: "Beginner", questions: 2 }], pass_mark: 80, turnstile_site_key: null, listed: true };
+const start = { session_id: "11111111-1111-4111-8111-111111111111", token: "dps_x", expires_at: "", total: 2, questions: [
+  { position: 0, id: "a", text: "Q one?", options: ["<b>x</b>", "y"] },
+  { position: 1, id: "b", text: "Q two?", options: ["p", "q"] },
+] };
+const complete = { score_pct: 100, correct: 2, total: 2, passed: true, flagged: false, band: "80+", cta: { headline: "Go", body: null, type: "command", label: "Install", value: "npm i env" }, missed: [], can_claim_badge: true, consent_text: "Share with Acme" };
+
+const tick = () => new Promise((r) => setTimeout(r, 0));
+let calls: { url: string; body?: unknown; auth?: string }[];
+
+beforeEach(() => {
+  calls = [];
+  vi.stubGlobal("fetch", async (url: string, init?: RequestInit) => {
+    calls.push({ url, body: init?.body ? JSON.parse(String(init.body)) : undefined, auth: (init?.headers as Record<string, string>)?.authorization });
+    const j = (b: unknown, status = 200) => new Response(JSON.stringify(b), { status });
+    if (url.endsWith("/v1/quizzes/acme/env")) return j(meta);
+    if (url.endsWith("/v1/sessions")) return j(start, 201);
+    if (url.includes("/answers")) return j({ correct: true, correct_option: 0, explanation: "Because." });
+    if (url.includes("/complete")) return j(complete);
+    if (url.includes("/beacons")) return new Response(null, { status: 204 });
+    return j({ error: { message: "nope" } }, 404);
+  });
+  Object.defineProperty(navigator, "sendBeacon", { value: () => false, configurable: true });
+  document.body.innerHTML = "";
+});
+
+function mount() {
+  const el = document.createElement("devproof-quiz");
+  el.setAttribute("quiz", "acme/env");
+  el.setAttribute("api", "https://api.test");
+  document.body.appendChild(el);
+  return el;
+}
+const $ = (el: Element, sel: string) => el.shadowRoot!.querySelector<HTMLElement>(sel)!;
+
+describe("<devproof-quiz>", () => {
+  it("runs a full attempt, escapes content and emits events", async () => {
+    const el = mount();
+    const events: string[] = [];
+    for (const n of ["start", "answer", "complete"]) el.addEventListener(`devproof:${n}`, () => events.push(n));
+    await tick();
+    expect($(el, "h2").textContent).toBe("Env <Mastery>");
+    $(el, '[data-a="start"]').click();
+    await tick(); await tick();
+    expect(calls.find((c) => c.url.endsWith("/v1/sessions"))!.body).toMatchObject({ quiz: "acme/env", track: "Beginner" });
+    expect($(el, '[data-i="0"]').innerHTML).toContain("&lt;b&gt;");
+    for (let q = 0; q < 2; q++) {
+      $(el, '[data-i="0"]').click();
+      $(el, '[data-a="submit"]').click();
+      await tick();
+      expect($(el, "[aria-live]").textContent).toContain("Correct");
+      $(el, '[data-a="next"]').click();
+      await tick();
+    }
+    expect(calls.filter((c) => c.url.includes("/answers")).every((c) => c.auth === "Bearer dps_x")).toBe(true);
+    expect($(el, "h2").textContent).toBe("Passed the Beginner track");
+    expect($(el, "pre").textContent).toBe("npm i env");
+    expect($(el, 'form[data-f="claim"]')).toBeTruthy();
+    expect(($(el, 'form[data-f="lead"] input[type=checkbox]') as HTMLInputElement).checked).toBe(false);
+    expect(events).toEqual(["start", "answer", "answer", "complete"]);
+  });
+
+  it("accepts configuration as properties, as React 19 sets them", () => {
+    const el = document.createElement("devproof-quiz") as HTMLElement & Record<string, string>;
+    el.mode = "page";
+    el.api = "https://api.test";
+    el.quiz = "acme/env";
+    expect([el.getAttribute("mode"), el.getAttribute("api"), el.getAttribute("quiz")]).toEqual(["page", "https://api.test", "acme/env"]);
+  });
+
+  it("falls back to a hosted link when the API fails", async () => {
+    vi.stubGlobal("fetch", async () => new Response("", { status: 500 }));
+    const el = mount();
+    await tick(); await tick();
+    expect($(el, "a").getAttribute("href")).toBe("https://devproof.dev/q/acme/env");
+  });
+});

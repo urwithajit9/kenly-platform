@@ -1,0 +1,319 @@
+// <devproof-quiz>: the embeddable quiz runner. Vanilla TypeScript, Shadow DOM, no framework,
+// no cookies; the session token lives only in memory. Budget: 12 KB gzipped (see size.mjs).
+import type { AnswerResponse, CompleteResponse, QuizMeta, StartSessionResponse, Track } from "@devproof/shared";
+import { CSS } from "./styles";
+
+type Q = StartSessionResponse["questions"][number];
+const esc = (s: unknown) => String(s ?? "").replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
+const safeUrl = (u: string) => (/^https?:\/\//i.test(u) ? u : "#");
+
+declare global {
+  interface Window {
+    turnstile?: { render(el: HTMLElement, o: Record<string, unknown>): string; remove(id: string): void };
+  }
+}
+
+export class DevProofQuiz extends HTMLElement {
+  static observedAttributes = ["theme", "accent"];
+  private root: ShadowRoot;
+  private meta?: QuizMeta;
+  private s?: StartSessionResponse;
+  private i = 0;
+  private picked: number | null = null;
+  private verdict?: AnswerResponse;
+  private shownAt = 0;
+  private result?: CompleteResponse;
+  private busy = false;
+  private open = false;
+
+  // Frameworks such as React 19 set unknown props as properties; mirror them to attributes.
+  set quiz(v: string) { this.setAttribute("quiz", v); }
+  set mode(v: string) { this.setAttribute("mode", v); }
+  set api(v: string) { if (v) this.setAttribute("api", v); }
+  set web(v: string) { if (v) this.setAttribute("web", v); }
+  set label(v: string) { if (v) this.setAttribute("label", v); }
+  set theme(v: string) { this.setAttribute("theme", v); }
+  set accent(v: string) { if (v) this.setAttribute("accent", v); }
+
+  constructor() {
+    super();
+    this.root = this.attachShadow({ mode: "open" });
+  }
+
+  private get apiBase() {
+    return (this.getAttribute("api") ?? "https://api.devproof.dev").replace(/\/$/, "");
+  }
+  private get webBase() {
+    return (this.getAttribute("web") ?? "https://devproof.dev").replace(/\/$/, "");
+  }
+  private get quizRef() {
+    return this.getAttribute("quiz") ?? "";
+  }
+  private get displayMode() {
+    return this.getAttribute("mode") ?? "inline";
+  }
+  private get hostedUrl() {
+    return `${this.webBase}/q/${this.quizRef}`;
+  }
+
+  connectedCallback() {
+    this.applyTheme();
+    this.load();
+  }
+  attributeChangedCallback() {
+    this.applyTheme();
+  }
+
+  private applyTheme() {
+    const t = this.getAttribute("theme") ?? "auto";
+    this.setAttribute("data-theme", t);
+    const accent = this.getAttribute("accent") ?? this.meta?.brand_color;
+    if (accent && /^#[0-9a-f]{6}$/i.test(accent)) this.style.setProperty("--dp-accent", accent);
+  }
+
+  private emit(name: string, detail: unknown = {}) {
+    // The /embed page forwards a filtered copy of these events to its parent frame.
+    this.dispatchEvent(new CustomEvent(`devproof:${name}`, { detail, bubbles: true, composed: true }));
+  }
+
+  private async call<T>(path: string, body?: unknown): Promise<T> {
+    const res = await fetch(this.apiBase + path, {
+      method: body === undefined ? "GET" : "POST",
+      headers: { "content-type": "application/json", ...(this.s ? { authorization: `Bearer ${this.s.token}` } : {}) },
+      body: body === undefined ? undefined : JSON.stringify(body),
+    });
+    if (res.status === 204 || res.status === 202) return undefined as T;
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error((data as { error?: { message?: string } }).error?.message ?? `Request failed (${res.status})`);
+    return data as T;
+  }
+
+  private beacon(name: string, props: Record<string, string | number | boolean> = {}) {
+    const body = JSON.stringify({ name, quiz: this.quizRef, session_id: this.s?.session_id, props });
+    try {
+      navigator.sendBeacon?.(this.apiBase + "/v1/beacons", new Blob([body], { type: "text/plain" })) ||
+        fetch(this.apiBase + "/v1/beacons", { method: "POST", body, keepalive: true, headers: { "content-type": "application/json" } }).catch(() => {});
+    } catch {
+      /* analytics must never break the quiz */
+    }
+  }
+
+  private async load() {
+    try {
+      this.meta = await this.call<QuizMeta>(`/v1/quizzes/${this.quizRef}`);
+      this.applyTheme();
+      this.beacon("quiz_view");
+      this.render();
+    } catch {
+      this.paint(`<p>The quiz could not load here. <a href="${esc(this.hostedUrl)}" target="_blank" rel="noopener">Open it on DevProof</a>.</p>`);
+    }
+  }
+
+  private paint(inner: string) {
+    const body = `<div class="card" part="card">${inner}</div>`;
+    let html: string;
+    if (this.displayMode === "modal") {
+      const label = this.getAttribute("label") ?? "Test your knowledge";
+      html = `<button class="btn primary" data-a="open">${esc(label)}</button>` +
+        (this.open ? `<div class="back" data-a="close"></div><div class="sheet" role="dialog" aria-modal="true" aria-label="${esc(this.meta?.title ?? "Quiz")}"><button class="x" data-a="close" aria-label="Close">×</button>${body}</div>` : "");
+    } else html = body;
+    this.root.innerHTML = `<style>${CSS}</style>${html}<slot></slot>`;
+    this.root.querySelectorAll<HTMLElement>("[data-a]").forEach((el) => el.addEventListener("click", (e) => this.act(el.dataset.a!, el, e)));
+    this.root.querySelectorAll<HTMLFormElement>("form").forEach((f) => f.addEventListener("submit", (e) => (e.preventDefault(), this.act(f.dataset.f!, f, e))));
+    const radios = this.root.querySelector<HTMLElement>("[role=radiogroup]");
+    radios?.addEventListener("keydown", (e) => this.keys(e));
+    if (this.open) this.root.addEventListener("keydown", this.onEsc);
+    (this.root.querySelector<HTMLElement>("[data-focus]") ?? (this.open ? this.root.querySelector<HTMLElement>(".sheet .card") : null))?.focus();
+  }
+
+  private onEsc = (e: Event) => {
+    if ((e as KeyboardEvent).key === "Escape" && this.open) (this.open = false), this.render();
+  };
+
+  private keys(e: KeyboardEvent) {
+    const n = this.s?.questions[this.i]?.options.length ?? 0;
+    if (!n || this.verdict) return;
+    if (["ArrowDown", "ArrowRight", "ArrowUp", "ArrowLeft"].includes(e.key)) {
+      e.preventDefault();
+      const d = e.key === "ArrowDown" || e.key === "ArrowRight" ? 1 : -1;
+      this.picked = ((this.picked ?? (d > 0 ? -1 : 0)) + d + n) % n;
+      this.render();
+      this.root.querySelector<HTMLElement>(`[data-i="${this.picked}"]`)?.focus();
+    } else if (e.key === "Enter" && this.picked !== null) void this.act("submit", e.target as HTMLElement, e);
+  }
+
+  private render() {
+    const m = this.meta;
+    if (!m) return;
+    if (this.result) return this.paint(this.resultHtml(this.result));
+    const q = this.s?.questions[this.i];
+    if (!q) {
+      return this.paint(
+        `<p class="muted">${esc(m.tenant_name)} · ${esc(m.product_name)}</p><h2 tabindex="-1" data-focus>${esc(m.title)}</h2>` +
+          (m.description ? `<p>${esc(m.description)}</p>` : "") +
+          `<p class="muted">Pick a track. Score ${m.pass_mark}% or more to earn a badge.</p><div class="tracks">` +
+          m.tracks.map((t) => `<button class="btn opt" data-a="start" data-t="${t.track}" ${this.busy ? "disabled" : ""}><b>${t.track}</b><span>${t.questions} questions</span></button>`).join("") +
+          `</div><p class="err" role="alert"></p><p class="tiny">Scored on the DevProof server. No cookies.</p>`,
+      );
+    }
+    this.paint(this.questionHtml(q));
+  }
+
+  private questionHtml(q: Q) {
+    const total = this.s!.total;
+    const v = this.verdict;
+    const opts = q.options
+      .map((o, k) => {
+        const state = v ? (k === v.correct_option ? " ok" : k === this.picked ? " bad" : "") : k === this.picked ? " sel" : "";
+        const mark = v && k === v.correct_option ? `<span class="mk">✓ Correct</span>` : v && k === this.picked ? `<span class="mk">✗ Your answer</span>` : "";
+        return `<button class="opt${state}" role="radio" aria-checked="${k === this.picked}" data-a="pick" data-i="${k}" tabindex="${(this.picked ?? 0) === k ? 0 : -1}" ${v ? "disabled" : ""}><span class="code">${esc(o)}</span>${mark}</button>`;
+      })
+      .join("");
+    return (
+      `<div class="bar" role="progressbar" aria-valuemin="0" aria-valuemax="${total}" aria-valuenow="${this.i}" aria-label="Progress"><i style="width:${(this.i / total) * 100}%"></i></div>` +
+      `<p class="muted">Question ${this.i + 1} of ${total}</p><h3 id="qt" class="code" tabindex="-1" ${v ? "" : "data-focus"}>${esc(q.text)}</h3>` +
+      `<div role="radiogroup" aria-labelledby="qt">${opts}</div>` +
+      `<div aria-live="polite">${v ? `<p class="${v.correct ? "good" : "warn"}" tabindex="-1" data-focus><b>${v.correct ? "✓ Correct." : "✗ Not quite."}</b> ${esc(v.explanation)}</p>` : ""}</div>` +
+      `<p class="err" role="alert"></p>` +
+      (v
+        ? `<button class="btn primary" data-a="next">${this.i + 1 < total ? "Next question" : "See my result"}</button>`
+        : `<button class="btn primary" data-a="submit" ${this.picked === null || this.busy ? "disabled" : ""}>Submit answer</button>`)
+    );
+  }
+
+  private resultHtml(r: CompleteResponse) {
+    const c = r.cta;
+    const ring = 2 * Math.PI * 42;
+    const ctaHtml = c
+      ? `<div class="cta"><b>${esc(c.headline)}</b>${c.body ? `<p>${esc(c.body)}</p>` : ""}` +
+        (c.type === "command"
+          ? `<pre class="code" tabindex="0" aria-label="Command">${esc(c.value)}</pre><button class="btn" data-a="copy">Copy command</button>`
+          : `<a class="btn primary" data-a="cta" href="${esc(safeUrl(c.value))}" target="_blank" rel="noopener">${esc(c.label)}</a>`) +
+        `</div>`
+      : "";
+    const missed = r.missed.length
+      ? `<h4>Worth a second look</h4><ul class="miss">${r.missed.map((m) => `<li><p class="code">${esc(m.text)}</p>${m.explanation ? `<p class="muted">${esc(m.explanation)}</p>` : ""}<p>${esc(m.product_hook)}</p></li>`).join("")}</ul>`
+      : "";
+    return (
+      `<div class="res"><svg viewBox="0 0 100 100" width="96" height="96" aria-hidden="true"><circle cx="50" cy="50" r="42" class="rb"/><circle cx="50" cy="50" r="42" class="rf ${r.passed ? "p" : ""}" stroke-dasharray="${(ring * r.score_pct) / 100} ${ring}" transform="rotate(-90 50 50)"/><text x="50" y="57" text-anchor="middle">${r.score_pct}%</text></svg>` +
+      `<div><h2 tabindex="-1" data-focus>${r.passed ? `Passed the ${esc(this.track)} track` : "Keep going"}</h2><p class="muted">${r.correct} of ${r.total} correct${r.flagged ? " · this attempt cannot earn a badge" : ""}</p></div></div>` +
+      ctaHtml + missed +
+      (this.badgeHtml ?? (r.can_claim_badge
+        ? `<form data-f="claim" class="f"><label>Name on your badge<input name="n" required maxlength="60" autocomplete="name"></label><button class="btn primary" ${this.busy ? "disabled" : ""}>Claim badge</button><p class="tiny">Your badge says what happened: track, score, questions and date. It is not a certification.</p></form>`
+        : "")) +
+      (this.leadDone
+        ? `<p class="good">Thanks, you are on the list.</p>`
+        : `<form data-f="lead" class="f"><label>Email (optional)<input name="e" type="email" required autocomplete="email"></label><label class="chk"><input name="c" type="checkbox" required> ${esc(r.consent_text)}</label><button class="btn" ${this.busy ? "disabled" : ""}>Send</button></form>`) +
+      `<p class="err" role="alert"></p><button class="btn link" data-a="restart">Try another track</button>`
+    );
+  }
+
+  private track: Track = "Beginner";
+  private badgeHtml?: string;
+  private leadDone = false;
+
+  private err(msg: string) {
+    const el = this.root.querySelector(".err");
+    if (el) el.textContent = msg;
+  }
+
+  private async turnstile(): Promise<string | undefined> {
+    const key = this.meta?.turnstile_site_key;
+    if (!key) return undefined;
+    if (!window.turnstile) {
+      await new Promise<void>((ok, fail) => {
+        const sc = document.createElement("script");
+        sc.src = "https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit";
+        sc.onload = () => ok();
+        sc.onerror = () => fail(new Error("Bot check could not load"));
+        document.head.appendChild(sc);
+      });
+    }
+    // Turnstile cannot render inside a shadow root, so it gets a light-DOM child shown through the slot.
+    const box = document.createElement("div");
+    this.appendChild(box);
+    return new Promise((ok, fail) => {
+      const id = window.turnstile!.render(box, {
+        sitekey: key,
+        callback: (t: string) => (window.turnstile!.remove(id), box.remove(), ok(t)),
+        "error-callback": () => (box.remove(), fail(new Error("Bot check failed, reload and try again"))),
+      });
+    });
+  }
+
+  private async act(a: string, el: HTMLElement, e: Event) {
+    try {
+      if (a === "open") (this.open = true), this.render();
+      else if (a === "close") (this.open = false), this.render();
+      else if (a === "start") {
+        this.busy = true;
+        this.render();
+        this.track = el.dataset.t as Track;
+        const utm = Object.fromEntries([...new URLSearchParams(location.search)].filter(([k]) => k.startsWith("utm_")).map(([k, v]) => [k.slice(4), v.slice(0, 200)]));
+        this.s = await this.call<StartSessionResponse>("/v1/sessions", { quiz: this.quizRef, track: this.track, turnstile: await this.turnstile(), utm });
+        Object.assign(this, { i: 0, picked: null, verdict: undefined, busy: false, shownAt: Date.now() });
+        this.emit("start", { track: this.track, total: this.s.total });
+        this.render();
+      } else if (a === "pick") (this.picked = Number(el.dataset.i)), this.render();
+      else if (a === "submit") await this.submit();
+      else if (a === "next") {
+        if (this.i + 1 < this.s!.total) {
+          Object.assign(this, { i: this.i + 1, picked: null, verdict: undefined, shownAt: Date.now() });
+          this.render();
+        } else {
+          this.busy = true;
+          this.result = await this.call<CompleteResponse>(`/v1/sessions/${this.s!.session_id}/complete`, {});
+          this.busy = false;
+          const r = this.result;
+          this.emit("complete", { scorePct: r.score_pct, band: r.band, passed: r.passed, track: this.track });
+          this.render();
+        }
+      } else if (a === "cta" || a === "copy") {
+        if (a === "copy") {
+          await navigator.clipboard?.writeText(this.result?.cta?.value ?? "");
+          el.textContent = "Copied";
+        }
+        this.beacon("cta_click", { cta_type: this.result?.cta?.type ?? "", band: this.result?.band ?? "" });
+        this.emit("cta-click", { type: this.result?.cta?.type, value: this.result?.cta?.value });
+      } else if (a === "lead") {
+        e.preventDefault();
+        const f = el as HTMLFormElement;
+        this.busy = true;
+        await this.call(`/v1/sessions/${this.s!.session_id}/lead`, { email: (f.elements.namedItem("e") as HTMLInputElement).value, consent: true });
+        Object.assign(this, { busy: false, leadDone: true });
+        this.render();
+      } else if (a === "claim") {
+        e.preventDefault();
+        const name = ((el as HTMLFormElement).elements.namedItem("n") as HTMLInputElement).value;
+        this.busy = true;
+        const b = await this.call<{ code: string; verify_url: string; manage_url: string }>(`/v1/sessions/${this.s!.session_id}/certificate`, { display_name: name });
+        this.busy = false;
+        this.badgeHtml = `<div class="cta"><b>Your badge is ready</b><p><a href="${esc(safeUrl(b.verify_url))}" target="_blank" rel="noopener">View and share your badge</a></p><p class="tiny">Save this private link to change visibility or delete the badge later; it is shown only once: <a href="${esc(safeUrl(b.manage_url))}" target="_blank" rel="noopener">manage badge</a></p></div>`;
+        this.emit("badge", { code: b.code, verifyUrl: b.verify_url });
+        this.render();
+      } else if (a === "restart") {
+        Object.assign(this, { s: undefined, result: undefined, badgeHtml: undefined, leadDone: false, busy: false });
+        this.render();
+      }
+    } catch (x) {
+      this.busy = false;
+      this.render();
+      this.err((x as Error).message);
+    }
+  }
+
+  private async submit() {
+    const q = this.s?.questions[this.i];
+    if (!q || this.picked === null || this.busy) return;
+    this.busy = true;
+    try {
+      this.verdict = await this.call<AnswerResponse>(`/v1/sessions/${this.s!.session_id}/answers`, { position: q.position, chosen: this.picked, ms: Date.now() - this.shownAt });
+      this.emit("answer", { position: q.position, correct: this.verdict.correct });
+    } finally {
+      this.busy = false;
+    }
+    this.render();
+  }
+}
+
+if (!customElements.get("devproof-quiz")) customElements.define("devproof-quiz", DevProofQuiz);

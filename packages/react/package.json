@@ -1,0 +1,10 @@
+{
+  "name": "@devproof/react",
+  "version": "1.0.0",
+  "description": "React wrapper for the DevProof <devproof-quiz> element",
+  "type": "module",
+  "main": "src/index.tsx",
+  "peerDependencies": { "react": ">=18" },
+  "scripts": { "typecheck": "tsc -p ." },
+  "devDependencies": { "@types/react": "^19.0.0", "react": "^19.0.0", "typescript": "^5.7.0" }
+}
