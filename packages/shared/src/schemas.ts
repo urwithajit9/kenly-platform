@@ -21,6 +21,12 @@ export const ErrorResponse = z
   .object({ error: z.object({ code: z.string(), message: z.string() }) })
   .openapi("Error");
 
+/** Product modules a quiz uses. Leads: CTAs, product hooks, lead capture. Badges and sponsors: Kenly Skills. */
+export const QuizModules = z
+  .object({ leads: z.boolean(), badges: z.boolean(), sponsors: z.boolean() })
+  .openapi("QuizModules");
+export type QuizModules = z.infer<typeof QuizModules>;
+
 export const Cta = z
   .object({
     headline: z.string(),
@@ -47,6 +53,7 @@ export const QuizMeta = z
     pass_mark: z.number().int(),
     turnstile_site_key: z.string().nullable(),
     listed: z.boolean(),
+    modules: QuizModules,
   })
   .openapi("QuizMeta");
 export type QuizMeta = z.infer<typeof QuizMeta>;
@@ -95,7 +102,8 @@ export const MissedQuestion = z
     position: z.number().int(),
     text: z.string(),
     explanation: z.string().nullable(),
-    product_hook: z.string(),
+    /** Only present when the Leads module is on. */
+    product_hook: z.string().nullable(),
   })
   .openapi("MissedQuestion");
 
@@ -110,7 +118,9 @@ export const CompleteResponse = z
     cta: Cta.nullable(),
     missed: z.array(MissedQuestion),
     can_claim_badge: z.boolean(),
-    consent_text: z.string(),
+    /** Null when the Leads module is off: no opt-in form is shown. */
+    consent_text: z.string().nullable(),
+    modules: QuizModules,
   })
   .openapi("CompleteResponse");
 export type CompleteResponse = z.infer<typeof CompleteResponse>;

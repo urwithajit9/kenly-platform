@@ -192,7 +192,7 @@ export class KenlyQuiz extends HTMLElement {
         `</div>`
       : "";
     const missed = r.missed.length
-      ? `<h4>Worth a second look</h4><ul class="miss">${r.missed.map((m) => `<li><p class="code">${esc(m.text)}</p>${m.explanation ? `<p class="muted">${esc(m.explanation)}</p>` : ""}<p>${esc(m.product_hook)}</p></li>`).join("")}</ul>`
+      ? `<h4>Worth a second look</h4><ul class="miss">${r.missed.map((m) => `<li><p class="code">${esc(m.text)}</p>${m.explanation ? `<p class="muted">${esc(m.explanation)}</p>` : ""}${m.product_hook ? `<p>${esc(m.product_hook)}</p>` : ""}</li>`).join("")}</ul>`
       : "";
     return (
       `<div class="res"><svg viewBox="0 0 100 100" width="96" height="96" aria-hidden="true"><circle cx="50" cy="50" r="42" class="rb"/><circle cx="50" cy="50" r="42" class="rf ${r.passed ? "p" : ""}" stroke-dasharray="${(ring * r.score_pct) / 100} ${ring}" transform="rotate(-90 50 50)"/><text x="50" y="57" text-anchor="middle">${r.score_pct}%</text></svg>` +
@@ -201,7 +201,10 @@ export class KenlyQuiz extends HTMLElement {
       (this.badgeHtml ?? (r.can_claim_badge
         ? `<form data-f="claim" class="f"><label>Name on your badge<input name="n" required maxlength="60" autocomplete="name"></label><button class="btn primary" ${this.busy ? "disabled" : ""}>Claim badge</button><p class="tiny">Your badge says what happened: track, score, questions and date. It is not a certification.</p></form>`
         : "")) +
-      (this.leadDone
+      // The opt-in form exists only when the Leads module is on (consent_text is null otherwise).
+      (r.consent_text === null
+        ? ""
+        : this.leadDone
         ? `<p class="good">Thanks, you are on the list.</p>`
         : `<form data-f="lead" class="f"><label>Email (optional)<input name="e" type="email" required autocomplete="email"></label><label class="chk"><input name="c" type="checkbox" required> ${esc(r.consent_text)}</label><button class="btn" ${this.busy ? "disabled" : ""}>Send</button></form>`) +
       `<p class="err" role="alert"></p><button class="btn link" data-a="restart">Try another track</button>`

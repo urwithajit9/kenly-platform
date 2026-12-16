@@ -2,9 +2,11 @@ import { Hono } from "hono";
 import { cors } from "hono/cors";
 import postgres from "postgres";
 import type { AppEnv, Bindings, Deps } from "./env";
-import { clientHash } from "./lib/crypto";
-import { errorResponse } from "./lib/http";
-import { admin, apiKeyLeads } from "./routes/admin";
+import { clientHash } from "./core/crypto";
+import { errorResponse } from "./core/http";
+import { leadExportRoutes, leadSessionRoutes } from "./modules/leads";
+import { badgeRoutes, skillSessionRoutes } from "./modules/skills";
+import { admin } from "./routes/admin";
 import { pub } from "./routes/public";
 import { sessions } from "./routes/sessions";
 
@@ -35,10 +37,15 @@ export function createApp(makeDeps: (env: Bindings) => Deps) {
     await c.var.sql`select 1`;
     return c.json({ ok: true });
   });
+  // Kenly Core
   app.route("/v1/sessions", sessions);
   app.route("/v1/admin", admin);
-  app.route("/v1/leads", apiKeyLeads);
   app.route("/v1", pub);
+  // Product modules (plan document 5)
+  app.route("/v1/sessions", leadSessionRoutes);
+  app.route("/v1/leads", leadExportRoutes);
+  app.route("/v1/sessions", skillSessionRoutes);
+  app.route("/v1", badgeRoutes);
   app.notFound((c) => c.json({ error: { code: "not_found", message: "Not found" } }, 404));
   app.onError((err, c) => errorResponse(c, err));
   return app;

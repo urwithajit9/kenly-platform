@@ -6,7 +6,7 @@ const start = { session_id: "11111111-1111-4111-8111-111111111111", token: "kns_
   { position: 0, id: "a", text: "Q one?", options: ["<b>x</b>", "y"] },
   { position: 1, id: "b", text: "Q two?", options: ["p", "q"] },
 ] };
-const complete = { score_pct: 100, correct: 2, total: 2, passed: true, flagged: false, band: "80+", cta: { headline: "Go", body: null, type: "command", label: "Install", value: "npm i env" }, missed: [], can_claim_badge: true, consent_text: "Share with Acme" };
+const complete = { score_pct: 100, correct: 2, total: 2, passed: true, flagged: false, band: "80+", cta: { headline: "Go", body: null, type: "command", label: "Install", value: "npm i env" }, missed: [], can_claim_badge: true, consent_text: "Share with Acme", modules: { leads: true, badges: true, sponsors: false } };
 
 const tick = () => new Promise((r) => setTimeout(r, 0));
 let calls: { url: string; body?: unknown; auth?: string }[];
@@ -61,6 +61,25 @@ describe("<kenly-quiz>", () => {
     expect($(el, 'form[data-f="claim"]')).toBeTruthy();
     expect(($(el, 'form[data-f="lead"] input[type=checkbox]') as HTMLInputElement).checked).toBe(false);
     expect(events).toEqual(["start", "answer", "answer", "complete"]);
+  });
+
+  it("hides the opt-in form when the Leads module is off", async () => {
+    const original = complete.consent_text;
+    (complete as { consent_text: string | null }).consent_text = null;
+    const el = mount();
+    await tick();
+    $(el, '[data-a="start"]').click();
+    await tick(); await tick();
+    for (let q = 0; q < 2; q++) {
+      $(el, '[data-i="0"]').click();
+      $(el, '[data-a="submit"]').click();
+      await tick();
+      $(el, '[data-a="next"]').click();
+      await tick();
+    }
+    expect(el.shadowRoot!.querySelector('form[data-f="lead"]')).toBeNull();
+    expect(el.shadowRoot!.querySelector('form[data-f="claim"]')).toBeTruthy();
+    (complete as { consent_text: string | null }).consent_text = original;
   });
 
   it("accepts configuration as properties, as React 19 sets them", () => {
