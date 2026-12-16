@@ -67,6 +67,25 @@ pub.get("/directory", async (c) => {
   return c.json({ items: rows.map((r) => ({ ...r, published_at: r.published_at ? new Date(r.published_at).toISOString() : null })) });
 });
 
+// GET /v1/sitemap: only what may be indexed — listed quizzes and public, valid, reviewed badges.
+pub.get("/sitemap", async (c) => {
+  const sql = c.var.sql;
+  const quizzes = await sql<{ tenant: string; quiz: string; updated_at: Date }[]>`
+    select t.slug as tenant, q.slug as quiz, coalesce(q.published_at, q.created_at) as updated_at
+    from quizzes q join tenants t on t.id = q.tenant_id join products p on p.id = q.product_id
+    where q.status = 'published' and q.directory_status = 'listed' and t.status = 'active' and p.domain_verified_at is not null
+    order by updated_at desc limit 5000`;
+  const badges = await sql<{ code: string; issued_at: Date }[]>`
+    select verification_code as code, issued_at from certificates
+    where visibility = 'public' and status = 'valid' and name_status = 'ok'
+    order by issued_at desc limit 40000`;
+  c.header("cache-control", cache(3600));
+  return c.json({
+    quizzes: quizzes.map((q) => ({ ...q, updated_at: q.updated_at.toISOString() })),
+    badges: badges.map((b) => ({ ...b, issued_at: b.issued_at.toISOString() })),
+  });
+});
+
 type CertRow = {
   verification_code: string; tenant_id: string | null; tenant_name: string; product_name: string; quiz_title: string; track: string;
   display_name: string; name_status: string; score_pct: number; total_questions: number; issued_at: Date; signature: string;
