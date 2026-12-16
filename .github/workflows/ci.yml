@@ -1,0 +1,40 @@
+name: CI
+on:
+  pull_request:
+  push:
+    branches: [main]
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env: { POSTGRES_HOST_AUTH_METHOD: trust }
+        ports: ["54322:5432"]
+        options: --health-cmd pg_isready --health-interval 5s --health-retries 10
+    env:
+      PGHOST: 127.0.0.1
+      PGPORT: 54322
+      PGUSER: postgres
+      TEST_PG_ADMIN_URL: postgres://postgres@127.0.0.1:54322/postgres
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: pnpm }
+      - run: pnpm install --frozen-lockfile
+      - name: Install pgTAP client and extension
+        run: |
+          sudo apt-get update && sudo apt-get install -y postgresql-client libtap-parser-sourcehandler-pgtap-perl
+          docker exec ${{ job.services.postgres.id }} bash -c "apt-get update && apt-get install -y postgresql-16-pgtap"
+      - run: pnpm typecheck
+      - name: RLS and isolation tests (pgTAP)
+        run: scripts/db-test.sh
+      - run: pnpm test
+      - name: Widget size budget (12 KB gzip)
+        run: pnpm size
+      - name: OpenAPI is up to date
+        run: pnpm openapi && git diff --exit-code packages/shared/openapi.json
+      - run: pnpm audit --prod --audit-level high
