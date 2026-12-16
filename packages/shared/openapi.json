@@ -694,6 +694,55 @@
           "items"
         ]
       },
+      "SitemapResponse": {
+        "type": "object",
+        "properties": {
+          "quizzes": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "tenant": {
+                  "type": "string"
+                },
+                "quiz": {
+                  "type": "string"
+                },
+                "updated_at": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "tenant",
+                "quiz",
+                "updated_at"
+              ]
+            }
+          },
+          "badges": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "code": {
+                  "type": "string"
+                },
+                "issued_at": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "code",
+                "issued_at"
+              ]
+            }
+          }
+        },
+        "required": [
+          "quizzes",
+          "badges"
+        ]
+      },
       "PrivacyRequestBody": {
         "type": "object",
         "properties": {
@@ -1445,6 +1494,23 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/DirectoryResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/sitemap": {
+      "get": {
+        "summary": "Indexable pages: listed quizzes and public badges",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SitemapResponse"
                 }
               }
             }

@@ -77,6 +77,10 @@ export function buildOpenApi() {
     responses: { 200: json(S.DirectoryResponse) },
   });
   r.registerPath({
+    method: "get", path: "/v1/sitemap", summary: "Indexable pages: listed quizzes and public badges",
+    responses: { 200: json(S.SitemapResponse) },
+  });
+  r.registerPath({
     method: "post", path: "/v1/privacy/requests", summary: "Start a deletion or export by email link",
     request: { body: { content: { "application/json": { schema: S.PrivacyRequestBody } } } },
     responses: { 202: { description: "Email sent if the address is known" }, 429: err("Rate limited") },
