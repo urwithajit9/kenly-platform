@@ -150,7 +150,7 @@ The target is under 2 hours of upkeep per month, about 105 minutes.
 
 | Cadence | Task | Time |
 | --- | --- | --- |
-| Weekly | Read the digest (errors, uptime, usage); confirm the backup job is green; clear the moderation queue (reported names, pending directory listings) | 15 min |
+| Weekly | Read the digest (errors, uptime, usage); confirm the backup job is green; clear the moderation queue with `pnpm moderate summary`, then `listings`, `names` and `reports` | 15 min |
 | Monthly | Merge Dependabot updates; compare spend with alerts; check Supabase's advisor for security and performance notes; review tenants near their monthly ceiling | 45 min |
 | Quarterly | Run the restore drill; review the RLS test matrix; update the public subprocessor list | 1 hour, outside the monthly budget |
 | Yearly | Rotate secrets; renew the domain; have legal documents reviewed | Half a day |
