@@ -119,6 +119,17 @@
         "expert": 5,
         "master": 6
       }
+    },
+    {
+      "slug": "evnx-cli",
+      "title": "evnx CLI",
+      "description": "Validate, scan and manage .env files with the evnx command-line tool.",
+      "file": "evnx.md",
+      "config": {
+        "beginner": 4,
+        "expert": 5,
+        "master": 6
+      }
     }
   ]
 }
