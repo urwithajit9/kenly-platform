@@ -138,7 +138,8 @@ echo "  Not checked here (do them by hand): Supabase Auth URL configuration (Sit
 echo "  redirect https://kenly.dev/app), and the GitHub secrets in DEPLOY.md step 5."
 
 say "1. Database migrations"
-run supabase db push --db-url "$SUPABASE_DB_URL"
+# --yes: supabase refuses to prompt when output is piped (e.g. into tee), and CI has no terminal.
+run supabase db push --yes --remote="$SUPABASE_DB_URL"
 
 say "2. Hyperdrive ($HD_NAME)"
 HD_ID=""
@@ -171,7 +172,7 @@ say "3b. Badge images (R2 bucket $IMG_BUCKET and the Supabase function badge-png
 if [ "$DRY" = 1 ] || ! "${WRANGLER[@]}" r2 bucket list 2>/dev/null | grep -q "$IMG_BUCKET"; then
   run "${WRANGLER[@]}" r2 bucket create "$IMG_BUCKET"
 fi
-run supabase functions deploy badge-png --project-ref "$REF" --no-verify-jwt
+run supabase functions deploy badge-png --yes --project-ref "$REF" --no-verify-jwt
 
 say "4. Deploy the API Worker"
 run pnpm install --frozen-lockfile
@@ -189,11 +190,11 @@ fi
 if [ "$DRY" = 1 ] || [ "${ROTATE:-0}" = 1 ] || ! (cd apps/api && "${WRANGLER[@]}" secret list "${WENV[@]}" 2>/dev/null | grep -q PNG_RENDER_KEY); then
   PNG_KEY="$(openssl rand -hex 32)"
   if [ "$DRY" = 1 ]; then
-    echo "  $ supabase secrets set PNG_RENDER_KEY=<hidden> --project-ref $REF"
+    echo "  $ supabase secrets set --yes PNG_RENDER_KEY=<hidden> --project-ref $REF"
   else
     KEYFILE="$(umask 077; mktemp)"
     printf 'PNG_RENDER_KEY=%s\n' "$PNG_KEY" > "$KEYFILE"
-    supabase secrets set --env-file "$KEYFILE" --project-ref "$REF" >/dev/null && echo "  set PNG_RENDER_KEY on the badge-png function"
+    supabase secrets set --yes --env-file "$KEYFILE" --project-ref "$REF" >/dev/null && echo "  set PNG_RENDER_KEY on the badge-png function"
     rm -f "$KEYFILE"
   fi
   secret PNG_RENDER_KEY "$PNG_KEY"

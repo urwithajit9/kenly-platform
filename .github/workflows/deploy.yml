@@ -26,10 +26,11 @@ jobs:
         with: { node-version: 22, cache: pnpm }
       - run: pnpm install --frozen-lockfile
       - uses: supabase/setup-cli@v1
+        with: { version: 3.7.0 }   # same as the setup machine; --remote and --yes need 3.x
       - name: Apply migrations
-        run: supabase db push --db-url "${{ secrets.SUPABASE_DB_URL }}"
+        run: supabase db push --yes --remote="${{ secrets.SUPABASE_DB_URL }}"
       - name: Deploy the badge PNG function
-        run: supabase functions deploy badge-png --project-ref "${{ vars.SUPABASE_PROJECT_REF }}" --no-verify-jwt
+        run: supabase functions deploy badge-png --yes --project-ref "${{ vars.SUPABASE_PROJECT_REF }}" --no-verify-jwt
       - name: Deploy the Worker
         working-directory: apps/api
         run: |
