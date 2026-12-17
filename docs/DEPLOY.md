@@ -12,7 +12,7 @@ The first deploy takes about 15 minutes with `scripts/deploy-setup.sh`. After th
 | Supabase project in **US East (N. Virginia)** | One for production; another for staging if you want it |
 | Resend account with `kenly.dev` verified | For badge codes, manage links, privacy links and alerts. Without it, emails are only logged. |
 | Cloudflare Turnstile site (optional) | Bot check on quiz start |
-| Tools | Node 20+, pnpm 10, `npx wrangler login`, Supabase CLI, psql, openssl, `gh` (optional) |
+| Tools | Node 20+, pnpm 10, `npx wrangler login`, Supabase CLI, psql, openssl. This project doesn't use the GitHub CLI: push with your username and a personal access token, and set secrets on github.com. |
 
 ## 2. Collect the Supabase values
 
@@ -51,7 +51,6 @@ export SUPABASE_POOLER_URL='postgres://postgres.<ref>:<password>@aws-0-us-east-1
 export RESEND_API_KEY=re_...           # strongly recommended
 export ALERT_EMAIL=you@example.com     # signature-mismatch and ceiling alerts
 export KENLY_OWNER_EMAIL=you@example.com   # sign up at kenly.dev first; makes you owner of Kenly's own quizzes
-export GITHUB_REPO=urwithajit9/kenly-platform  # optional: sets four Actions secrets with gh
 
 DRY_RUN=1 bash scripts/deploy-setup.sh    # read what it will do
 bash scripts/deploy-setup.sh
@@ -67,7 +66,7 @@ The script, step by step:
 6. Creates Pages `kenly-cdn` and deploys the widget.
 7. Creates the R2 bucket `kenly-backups` and a read-only role `kenly_backup`.
 8. Seeds Kenly's own quizzes (`kenly/git-essentials`, `kenly/env-and-secrets`).
-9. Sets GitHub secrets (or prints the list) and writes the backup URL and passphrase to `.deploy-secrets-production`. That file is git-ignored. Save the passphrase in a password manager, then delete the file.
+9. Prints the GitHub secrets to add (section 5; add them at github.com → Settings → Secrets and variables → Actions). It also writes the backup URL and passphrase to `.deploy-secrets-production`. That file is git-ignored. Save the passphrase in a password manager, then delete the file.
 10. Smoke-tests `/health` and a seed quiz.
 
 Re-running is safe: existing resources and secrets are kept. `ROTATE=1` replaces the signing secrets; read section 8 first.
@@ -79,7 +78,7 @@ Re-running is safe: existing resources and secrets are kept. `ROTATE=1` replaces
 | `CLOUDFLARE_API_TOKEN` | Token with Workers Scripts, Pages, Hyperdrive and R2 edit for the account |
 | `CLOUDFLARE_ACCOUNT_ID` | Cloudflare dashboard sidebar |
 | `SUPABASE_ACCESS_TOKEN` | supabase.com → Account → Access tokens |
-| `SUPABASE_DB_URL` | Direct connection string (set by the script if `GITHUB_REPO` was given) |
+| `SUPABASE_DB_URL` | Direct connection string |
 | `BACKUP_DATABASE_URL`, `BACKUP_PASSPHRASE`, `R2_BUCKET` | From the script |
 | `R2_ENDPOINT` | `https://<account-id>.r2.cloudflarestorage.com` |
 | `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY` | R2 → Manage API tokens → object read/write on the bucket |
