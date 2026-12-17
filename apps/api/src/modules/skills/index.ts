@@ -215,7 +215,13 @@ badgeRoutes.get("/verify/:code", async (c) => {
   if (view.state === "altered") console.error(`ALERT signature mismatch for ${code}`);
   // A sponsored offer, below the record, only on valid badges and only if the quiz allows it there.
   if (view.state === "valid" && cert?.tenant_id && cert.quiz_id) {
-    const [offer] = await matchOffers(c.var.sql, { tenantId: cert.tenant_id, quizId: cert.quiz_id, placement: "verify", track: cert.track as never });
+    // Match on the topics of the track the badge is for (the attempt's answers may have been pruned).
+    const [t] = await c.var.sql<{ topics: string[] }[]>`
+      select coalesce(array_agg(distinct x), '{}') as topics from questions, unnest(topics) x
+      where quiz_id = ${cert.quiz_id} and level = ${cert.track} and status = 'active'`;
+    const [offer] = await matchOffers(c.var.sql, {
+      tenantId: cert.tenant_id, quizId: cert.quiz_id, placement: "verify", track: cert.track as never, topics: t?.topics ?? [],
+    });
     if (offer) {
       view.sponsored = await toRecommendation(c.env, offer, cert.tenant_id, "verify");
       await countImpressions(c.var.sql, cert.tenant_id, cert.quiz_id, null, "verify", [offer]);

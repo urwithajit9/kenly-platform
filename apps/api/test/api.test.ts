@@ -478,9 +478,10 @@ describe("kenly skills", () => {
     await sql`insert into sponsors (id, tenant_id, name, website_url) values
       (${OWN_SPONSOR}, ${TENANT_ID}, 'Acme Academy', 'https://academy.example.com'),
       (${MARKET_SPONSOR}, null, 'Market Co', 'https://market.example.com')`;
-    await sql`insert into sponsor_offers (id, sponsor_id, title, body, url, placements) values
-      (${OWN_OFFER}, ${OWN_SPONSOR}, 'Env course', 'Go deeper on env files', 'https://academy.example.com/env', '{result,verify,badge_image}'),
-      (${MARKET_OFFER}, ${MARKET_SPONSOR}, 'Market course', null, 'https://market.example.com/c', '{result}')`;
+    // The own offer is tagged "env" (seed questions carry env, secrets, ci), so matching by topic is exercised.
+    await sql`insert into sponsor_offers (id, sponsor_id, title, body, url, placements, topics) values
+      (${OWN_OFFER}, ${OWN_SPONSOR}, 'Env course', 'Go deeper on env files', 'https://academy.example.com/env', '{result,verify,badge_image}', '{env}'),
+      (${MARKET_OFFER}, ${MARKET_SPONSOR}, 'Market course', null, 'https://market.example.com/c', '{result}', '{}')`;
   });
   afterAll(async () => {
     await setQuiz({ leads: true, badges: true, sponsors: false });
