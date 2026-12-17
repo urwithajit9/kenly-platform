@@ -681,15 +681,15 @@
             "type": "boolean"
           },
           "sponsored": {
-            "allOf": [
+            "anyOf": [
               {
                 "$ref": "#/components/schemas/Recommendation"
               },
               {
-                "type": [
-                  "object",
-                  "null"
-                ]
+                "type": "null"
+              },
+              {
+                "type": "null"
               }
             ]
           }

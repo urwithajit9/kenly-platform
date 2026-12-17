@@ -191,7 +191,7 @@ export const VerifyResponse = z
     /** The holder confirmed an email address before the badge was issued. */
     email_verified: z.boolean(),
     /** A sponsored offer shown below the record, if the quiz allows one on the verify page. */
-    sponsored: Recommendation.nullable(),
+    sponsored: z.union([Recommendation, z.null()]),
   })
   .openapi("VerifyResponse");
 
