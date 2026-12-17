@@ -84,6 +84,9 @@ Re-running is safe: existing resources and secrets are kept. `ROTATE=1` replaces
 | `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY` | R2 → Manage API tokens → object read/write on the bucket |
 | `WEB_REPO_TOKEN` | Fine-grained token for `kenly-web` with contents and pull-requests write; lets the deploy open the API-client PR |
 
+
+**Turn deploys on last.** `deploy.yml` runs only when the repository variable `DEPLOY_ENABLED` is `true`. Until then, pushes to `main` run CI only. After all the secrets above are set, add the variable under **Settings → Secrets and variables → Actions → Variables**.
+
 ## 6. Deploy kenly-web
 
 In kenly-web, under **Settings → Secrets and variables → Actions**:
