@@ -15,6 +15,8 @@ const HELP = `Usage: pnpm moderate <command>
   reports [days]                       Badge reports (default 7 days)
   revoke <code> <reason>               Revoke a badge
   ceiling <tenant> <sessions>          Set a tenant's monthly session ceiling
+  offers                               Marketplace sponsors and offers waiting for review
+  approve-offer <id> | pause-offer <id> | reject-offer <id>
   suspend <tenant> | unsuspend <tenant>`;
 
 function ref(s: string | undefined): [string, string] {
@@ -53,6 +55,16 @@ export async function run(sql: postgres.Sql, argv: string[], out: (s: string) =>
       if (!a) throw new Error("badge code required");
       await sql`select mod_set_name(${a}, ${cmd === "approve-name"})`;
       return out(`${a}: name ${cmd === "approve-name" ? "approved" : "rejected"}`);
+    case "offers":
+      return table(await sql`select * from mod_sponsor_queue()`);
+    case "approve-offer":
+    case "pause-offer":
+    case "reject-offer": {
+      if (!a) throw new Error("expected an offer id");
+      const status = ({ "approve-offer": "active", "pause-offer": "paused", "reject-offer": "rejected" } as const)[cmd];
+      await sql`select mod_set_offer_status(${a}, ${status})`;
+      return out(`Offer ${a} is now ${status}.`);
+    }
     case "reports":
       return table(await sql`select * from mod_reports(${Number(a ?? 7)})`);
     case "revoke":
