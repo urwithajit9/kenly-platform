@@ -684,4 +684,18 @@ describe("kenly skills", () => {
     const v = (await (await req(`/v1/verify/${pub.badges[0]!.code}`)).json()) as { tenant_slug: string };
     expect(v.tenant_slug).toBe("acme");
   });
+
+  it("seeds Kenly's own quizzes: Skills only, marketplace sponsors, playable", async () => {
+    const { seedKenly } = await import("../../../scripts/seed-kenly");
+    await seedKenly(sql, () => {});
+    await seedKenly(sql, () => {}); // running again changes nothing
+    const meta = (await (await req("/v1/quizzes/kenly/git-essentials")).json()) as { modules: Record<string, boolean>; tracks: { questions: number }[]; listed: boolean };
+    expect(meta.modules).toEqual({ leads: false, badges: true, sponsors: true });
+    expect(meta.tracks.map((t) => t.questions)).toEqual([4, 5, 6]);
+    expect(meta.listed).toBe(true);
+    const [n] = await sql<{ n: number }[]>`select count(*)::int as n from questions q join tenants t on t.id = q.tenant_id where t.slug = 'kenly'`;
+    expect(n!.n).toBe(90);
+    const res = await req("/v1/sessions", { body: { quiz: "kenly/env-and-secrets", track: "Master" }, origin: null, ip: "10.6.6.6" });
+    expect(res.status).toBe(201);
+  });
 });
