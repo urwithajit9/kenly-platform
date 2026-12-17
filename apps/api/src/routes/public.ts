@@ -78,10 +78,15 @@ pub.get("/sitemap", async (c) => {
     select verification_code as code, issued_at from certificates
     where visibility = 'public' and status = 'valid' and name_status = 'ok'
     order by issued_at desc limit 40000`;
+  const walls = await sql<{ tenant: string; updated_at: Date }[]>`
+    select t.slug as tenant, max(c.issued_at) as updated_at from certificates c join tenants t on t.id = c.tenant_id
+    where c.visibility = 'public' and c.status = 'valid' and c.name_status = 'ok' and t.status = 'active'
+    group by t.slug order by updated_at desc limit 5000`;
   c.header("cache-control", cache(3600));
   return c.json({
     quizzes: quizzes.map((q) => ({ ...q, updated_at: q.updated_at.toISOString() })),
     badges: badges.map((b) => ({ ...b, issued_at: b.issued_at.toISOString() })),
+    walls: walls.map((w) => ({ ...w, updated_at: w.updated_at.toISOString() })),
   });
 });
 
@@ -93,7 +98,8 @@ pub.post("/privacy/requests", zValidator("json", PrivacyRequestBody, validationH
   const sql = c.var.sql;
   const hh = await holderHash(c.env, addr);
   const [known] = await sql`select 1 from leads where email = ${addr} and deleted_at is null
-    union all select 1 from certificates where holder_hash = ${hh} and status <> 'deleted' limit 1`;
+    union all select 1 from certificates where holder_hash = ${hh} and status <> 'deleted'
+    union all select 1 from sponsor_leads where email = ${addr} and deleted_at is null limit 1`;
   if (known) {
     const token = randomToken("knr");
     await sql`insert into privacy_requests (email, kind, token_hash) values (${addr}, ${kind}, ${await sha256(token)})`;
@@ -122,6 +128,7 @@ pub.post("/privacy/confirm", zValidator("json", PrivacyConfirmBody, validationHo
     await sql`update certificates set status = 'deleted', display_name = 'Deleted', visibility = 'private'
       where holder_hash = ${await holderHash(c.env, req.email)} and status <> 'deleted'`;
     await sql`delete from badge_claims where email = ${req.email}`;
+    await sql`update sponsor_leads set deleted_at = now() where email = ${req.email} and deleted_at is null`;
     await sql`insert into audit_log (action, target) values ('privacy.delete', ${req.id})`;
     return c.json({ kind: "delete", done: true });
   }
@@ -131,8 +138,12 @@ pub.post("/privacy/confirm", zValidator("json", PrivacyConfirmBody, validationHo
   const badges = await sql`
     select verification_code as code, quiz_title, track, display_name, score_pct, visibility, status, issued_at
     from certificates where holder_hash = ${await holderHash(c.env, req.email)} and status <> 'deleted'`;
+  const sponsorOptIns = await sql`
+    select sp.name as sponsor, o.title as offer, l.consent_text, l.created_at from sponsor_leads l
+    join sponsor_offers o on o.id = l.offer_id join sponsors sp on sp.id = o.sponsor_id
+    where l.email = ${req.email} and l.deleted_at is null`;
   await sql`insert into audit_log (action, target) values ('privacy.export', ${req.id})`;
-  return c.json({ kind: "export", done: true, data: { email: req.email, leads: data, badges } });
+  return c.json({ kind: "export", done: true, data: { email: req.email, leads: data, badges, sponsor_opt_ins: sponsorOptIns } });
 });
 
 // POST /v1/beacons: client-side events the API cannot see (views, clicks, shares).

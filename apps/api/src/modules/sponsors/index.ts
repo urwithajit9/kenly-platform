@@ -2,15 +2,18 @@
 // workspace or from Kenly's marketplace, as the quiz's sponsor_sources allows. Rules that hold
 // everywhere: every placement is labelled "Sponsored", offers never change score, flags or badge
 // eligibility, and sponsors get only aggregate counts. Clicks go through /v1/r/:offer.
-import { LIMITS, type Band, type Placement, type Recommendation, type Track } from "@kenly/shared";
+import { LIMITS, SponsorLeadBody, type Band, type Placement, type Recommendation, type Track } from "@kenly/shared";
+import { zValidator } from "@hono/zod-validator";
 import { Hono } from "hono";
 import type { Sql } from "postgres";
 import type { AppEnv, Bindings } from "../../env";
 import { hmac, safeEqual } from "../../core/crypto";
-import { notFound } from "../../core/http";
+import { bearer, conflict, forbidden, notFound, tooMany } from "../../core/http";
+import { validationHook } from "../../core/validate";
+import { enqueue } from "../../core/webhooks";
 import type { ProductModule } from "../../core/modules";
 import { allow } from "../../core/ratelimit";
-import { event } from "../../core/session";
+import { event, loadSession } from "../../core/session";
 
 export interface MatchInput {
   tenantId: string;
@@ -34,6 +37,7 @@ interface OfferRow {
   cta_label: string;
   url: string;
   topics: string[];
+  collect_leads: boolean;
 }
 
 /** Score offers: missed topics count twice, other topics once, untagged offers a little. Own offers win ties. */
@@ -58,7 +62,7 @@ export async function matchOffers(sql: Sql, input: MatchInput): Promise<OfferRow
   const own = quiz.sources !== "marketplace";
   const market = quiz.sources !== "own";
   const offers = await sql<OfferRow[]>`
-    select o.id, o.tenant_id, s.name as sponsor_name, o.title, o.body, o.cta_label, o.url, o.topics
+    select o.id, o.tenant_id, s.name as sponsor_name, o.title, o.body, o.cta_label, o.url, o.topics, o.collect_leads
     from sponsor_offers o join sponsors s on s.id = o.sponsor_id
     where o.status = 'active' and s.status = 'active'
       and ${input.placement} = any(o.placements)
@@ -84,7 +88,14 @@ export async function toRecommendation(env: Bindings, o: OfferRow, tenantId: str
     body: o.body,
     cta_label: o.cta_label,
     click_url: `${env.API_ORIGIN}/v1/r/${o.id}?p=${placement}&t=${encodeURIComponent(t)}`,
+    // Opt-ins are offered only on the result screen, where the person has just finished the quiz.
+    consent_text: o.collect_leads && placement === "result" ? sponsorConsent(o.sponsor_name, o.title) : null,
   };
+}
+
+/** The exact wording of the sponsor opt-in box; stored with each opt-in. */
+export function sponsorConsent(sponsor: string, title: string) {
+  return `Share my email with ${sponsor} so they can contact me about "${title}". This is separate from the quiz owner and from Kenly.`;
 }
 
 /** Count impressions for what was shown. */
@@ -138,8 +149,36 @@ sponsorRoutes.get("/r/:offer", async (c) => {
   if (valid && (await allow(c.env, `click:${offer}:${c.var.clientHash}`, LIMITS.sponsorClicksPerClientPerHour, 3_600_000))) {
     await sql`select sponsor_count(${offer}, ${tenant}, ${placement}, true)`;
     await event(sql, tenant, null, null, "sponsor_click", { offer_id: offer, placement });
+    await enqueue(sql, tenant, "sponsor.click", { offer_id: offer, placement });
   }
   c.header("referrer-policy", "no-referrer");
   c.header("cache-control", "no-store");
   return c.redirect(o.url, 302);
+});
+
+/** Mounted under /v1/sessions. POST /v1/sessions/:id/sponsor-lead */
+export const sponsorSessionRoutes = new Hono<AppEnv>();
+
+sponsorSessionRoutes.post("/:id/sponsor-lead", zValidator("json", SponsorLeadBody, validationHook), async (c) => {
+  const sql = c.var.sql;
+  const s = await loadSession(sql, c.req.param("id") ?? "", bearer(c));
+  if (s.status !== "completed" && s.status !== "flagged") throw conflict("Finish the quiz first", "not_completed");
+  if (!(await allow(c.env, `sponsor-lead:${s.id}`, 3))) throw tooMany();
+  const { offer_id, email } = c.req.valid("json");
+  // Only an offer this attempt actually showed, that still collects opt-ins.
+  const [o] = await sql<{ tenant_id: string | null; sponsor_name: string; title: string }[]>`
+    select o.tenant_id, sp.name as sponsor_name, o.title from sponsor_offers o join sponsors sp on sp.id = o.sponsor_id
+    where o.id = ${offer_id} and o.collect_leads and o.status = 'active' and sp.status = 'active'
+      and exists (select 1 from events e where e.session_id = ${s.id} and e.name = 'sponsor_impression' and e.props ->> 'offer_id' = ${offer_id})`;
+  if (!o) throw forbidden("This offer is not taking sign-ups here", "offer_not_collecting");
+  const addr = email.trim().toLowerCase();
+  const inserted = await sql`
+    insert into sponsor_leads (offer_id, tenant_id, shown_tenant_id, session_id, email, consent_text)
+    values (${offer_id}, ${o.tenant_id}, ${s.tenant_id}, ${s.id}, ${addr}, ${sponsorConsent(o.sponsor_name, o.title)})
+    on conflict (offer_id, email) do update set deleted_at = null returning 1`;
+  if (inserted.length) {
+    await event(sql, s.tenant_id, s.quiz_id, s.id, "sponsor_lead", { offer_id });
+    if (o.tenant_id) await enqueue(sql, o.tenant_id, "sponsor_lead.created", { offer_id, email: addr });
+  }
+  return c.body(null, 204);
 });

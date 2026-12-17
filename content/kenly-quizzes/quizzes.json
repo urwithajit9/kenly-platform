@@ -1,0 +1,20 @@
+{
+  "tenant": { "name": "Kenly", "slug": "kenly" },
+  "product": { "name": "Kenly", "target_url": "https://kenly.dev", "domain": "kenly.dev", "brand_color": "#4F46E5" },
+  "quizzes": [
+    {
+      "slug": "git-essentials",
+      "title": "Git essentials",
+      "description": "From your first commit to recovering lost work with the reflog.",
+      "file": "git.md",
+      "config": { "beginner": 4, "expert": 5, "master": 6 }
+    },
+    {
+      "slug": "env-and-secrets",
+      "title": "Environment files and secrets",
+      "description": "How to configure apps safely, from .env basics to leaked-secret response.",
+      "file": "env-secrets.md",
+      "config": { "beginner": 4, "expert": 5, "master": 6 }
+    }
+  ]
+}

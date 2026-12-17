@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { rank } from "../src/modules/sponsors";
 
 const offer = (id: string, topics: string[], own = false) =>
-  ({ id, tenant_id: own ? "t" : null, sponsor_name: "S", title: id, body: null, cta_label: "Go", url: "https://x.example.com", topics });
+  ({ id, tenant_id: own ? "t" : null, sponsor_name: "S", title: id, body: null, cta_label: "Go", url: "https://x.example.com", topics, collect_leads: false });
 
 describe("offer ranking", () => {
   it("weighs missed topics over other topics and drops offers on unrelated topics", () => {

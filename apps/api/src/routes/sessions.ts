@@ -73,15 +73,17 @@ sessions.post("/", zValidator("json", StartSessionBody, validationHook), async (
       and started_at > now() - make_interval(mins => ${config.cooldown_minutes})`;
   if ((recent?.n ?? 0) > 0) priorFlags.push("cooldown");
 
+  // Double time on request (WCAG 2.2.1). Recorded on the session for the owner, never on the badge.
+  const timeFactor = body.extra_time && config.seconds_per_question > 0 ? 2 : 1;
   const served = draw(pool, size);
   const orders = served.map((q) => optionOrder(q.options.length));
   const token = randomToken("kns");
   const [row] = await sql<{ id: string; expires_at: Date }[]>`
-    insert into sessions (tenant_id, quiz_id, track, token_hash, question_ids, option_orders, client_hash, origin_host, utm, total_questions, flags)
+    insert into sessions (tenant_id, quiz_id, track, token_hash, question_ids, option_orders, client_hash, origin_host, utm, total_questions, flags, time_factor)
     values (${quiz.tenant_id}, ${quiz.id}, ${body.track}, ${await sha256(token)}, ${served.map((q) => q.id)}::uuid[],
-      ${sql.json(orders)}, ${c.var.clientHash}, ${hostOf(origin)}, ${body.utm ? sql.json(body.utm) : null}, ${size}, ${priorFlags})
+      ${sql.json(orders)}, ${c.var.clientHash}, ${hostOf(origin)}, ${body.utm ? sql.json(body.utm) : null}, ${size}, ${priorFlags}, ${timeFactor})
     returning id, expires_at`;
-  await event(sql, quiz.tenant_id, quiz.id, row!.id, "session_start", { track: body.track, total: size, origin_host: hostOf(origin) });
+  await event(sql, quiz.tenant_id, quiz.id, row!.id, "session_start", { track: body.track, total: size, origin_host: hostOf(origin), extra_time: timeFactor > 1 });
 
   return c.json(
     {
@@ -89,7 +91,7 @@ sessions.post("/", zValidator("json", StartSessionBody, validationHook), async (
       token,
       expires_at: row!.expires_at.toISOString(),
       total: size,
-      seconds_per_question: config.seconds_per_question,
+      seconds_per_question: config.seconds_per_question * timeFactor,
       questions: served.map((q, position) => ({
         position,
         id: q.id,
@@ -174,8 +176,8 @@ sessions.post("/:id/complete", async (c) => {
   // Time limit: each answer must arrive within the limit (plus a network allowance) of the previous
   // one, or of the start. Over-time answers still count; the attempt just cannot earn a badge.
   if (s.config.seconds_per_question > 0) {
-    const [st] = await sql<{ started_at: Date }[]>`select started_at from sessions where id = ${s.id}`;
-    const allowMs = (s.config.seconds_per_question + LIMITS.timeLimitGraceSeconds) * 1000;
+    const [st] = await sql<{ started_at: Date; time_factor: number }[]>`select started_at, time_factor from sessions where id = ${s.id}`;
+    const allowMs = (s.config.seconds_per_question * st!.time_factor + LIMITS.timeLimitGraceSeconds) * 1000;
     let prev = st!.started_at.getTime();
     const times = answers.map((a) => a.answered_at.getTime()).sort((a, b) => a - b);
     if (times.some((t) => { const over = t - prev > allowMs; prev = t; return over; })) flags.push("over_time");

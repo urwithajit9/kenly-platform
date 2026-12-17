@@ -10,6 +10,7 @@
     "typecheck": "pnpm -r typecheck",
     "test": "pnpm -r test",
     "openapi": "pnpm --filter @kenly/shared openapi",
+    "seed:kenly": "tsx scripts/seed-kenly.ts",
     "db:test": "scripts/db-test.sh",
     "size": "pnpm --filter @kenly/widget size",
     "validate-questions": "tsx scripts/validate-questions.ts",

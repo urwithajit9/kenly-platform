@@ -629,4 +629,73 @@ describe("kenly skills", () => {
     expect(byQuiz.badges.every((b) => b.quiz === "env-mastery")).toBe(true);
     expect((await req("/v1/wall/nobody-here")).status).toBe(404);
   });
+
+  it("gives double time on request and records it only on the session", async () => {
+    const res = await req("/v1/sessions", { body: { quiz: "acme/env-mastery", track: "Beginner", extra_time: true }, ip: `10.4.0.${ipCounter++}` });
+    const s = (await res.json()) as Started & { seconds_per_question: number };
+    expect(s.seconds_per_question).toBe(180);
+    await answerAll(s);
+    // 150 s per answer would be over the normal limit but within double time.
+    await sql`update sessions set started_at = now() - interval '150 seconds' where id = ${s.session_id}`;
+    await sql`update session_answers set answered_at = now() - interval '149 seconds' where session_id = ${s.session_id} and position = 0`;
+    const r = (await (await req(`/v1/sessions/${s.session_id}/complete`, { body: {}, token: s.token })).json()) as Record<string, unknown>;
+    expect(r).toMatchObject({ flagged: false, can_claim_badge: true });
+    const cert = (await (await claimBadge(s, "Slow Reader")).json()) as { code: string };
+    const v = (await (await req(`/v1/verify/${cert.code}`)).json()) as Record<string, unknown>;
+    expect(JSON.stringify(v)).not.toMatch(/extra|time_factor/i);
+    const [row] = await sql`select time_factor from sessions where id = ${s.session_id}`;
+    expect(row!.time_factor).toBe(2);
+  });
+
+  it("takes a sponsor opt-in only through its own box, for an offer this attempt showed", async () => {
+    await setQuiz({ leads: true, badges: true, sponsors: true }, "own");
+    await sql`update sponsor_offers set collect_leads = true where id = ${OWN_OFFER}`;
+    const s = await start("Beginner");
+    await answerAll(s);
+    const r = (await (await req(`/v1/sessions/${s.session_id}/complete`, { body: {}, token: s.token })).json()) as { recommendations: { offer_id: string; consent_text: string | null }[] };
+    expect(r.recommendations[0]!.consent_text).toMatch(/^Share my email with Acme Academy/);
+    // Not shown to this attempt: refused.
+    const other = await req(`/v1/sessions/${s.session_id}/sponsor-lead`, { body: { offer_id: MARKET_OFFER, email: "fan@example.com", consent: true }, token: s.token });
+    expect(other.status).toBe(403);
+    expect((await req(`/v1/sessions/${s.session_id}/sponsor-lead`, { body: { offer_id: OWN_OFFER, email: "fan@example.com" }, token: s.token })).status).toBe(400);
+    const ok = await req(`/v1/sessions/${s.session_id}/sponsor-lead`, { body: { offer_id: OWN_OFFER, email: "Fan@Example.com", consent: true }, token: s.token });
+    expect(ok.status).toBe(204);
+    const [l] = await sql`select email, tenant_id, consent_text from sponsor_leads where offer_id = ${OWN_OFFER}`;
+    expect(l).toMatchObject({ email: "fan@example.com", tenant_id: TENANT_ID });
+    expect(l!.consent_text).toContain("Acme Academy");
+    // The quiz owner's own leads are untouched.
+    expect((await sql`select 1 from leads where email = 'fan@example.com'`).length).toBe(0);
+    await sql`update sponsor_offers set collect_leads = false where id = ${OWN_OFFER}`;
+  });
+
+  it("exports badges with an API key and lists badge walls in the sitemap", async () => {
+    const [key] = await sql<{ id: string }[]>`insert into api_keys (tenant_id, name, key_prefix, key_hash)
+      values (${TENANT_ID}, 'badges', 'knk_badges', encode(sha256(convert_to('knk_badges_test_key', 'UTF8')), 'hex')) returning id`;
+    const res = await req("/v1/badges", { token: "knk_badges_test_key", origin: null });
+    expect(res.status).toBe(200);
+    const items = ((await res.json()) as { items: { code: string; verify_url: string; email_verified: boolean }[] }).items;
+    expect(items.length).toBeGreaterThan(0);
+    expect(items[0]!.verify_url).toContain("/verify/kn_");
+    await sql`update api_keys set scopes = '{leads:read}' where id = ${key!.id}`;
+    expect((await req("/v1/badges", { token: "knk_badges_test_key", origin: null })).status).toBe(401);
+    const sm = (await (await req("/v1/sitemap")).json()) as { walls: { tenant: string }[] };
+    expect(sm.walls.map((w) => w.tenant)).toContain("acme");
+    const pub = (await (await req("/v1/wall/acme")).json()) as { badges: { code: string }[] };
+    const v = (await (await req(`/v1/verify/${pub.badges[0]!.code}`)).json()) as { tenant_slug: string };
+    expect(v.tenant_slug).toBe("acme");
+  });
+
+  it("seeds Kenly's own quizzes: Skills only, marketplace sponsors, playable", async () => {
+    const { seedKenly } = await import("../../../scripts/seed-kenly");
+    await seedKenly(sql, () => {});
+    await seedKenly(sql, () => {}); // running again changes nothing
+    const meta = (await (await req("/v1/quizzes/kenly/git-essentials")).json()) as { modules: Record<string, boolean>; tracks: { questions: number }[]; listed: boolean };
+    expect(meta.modules).toEqual({ leads: false, badges: true, sponsors: true });
+    expect(meta.tracks.map((t) => t.questions)).toEqual([4, 5, 6]);
+    expect(meta.listed).toBe(true);
+    const [n] = await sql<{ n: number }[]>`select count(*)::int as n from questions q join tenants t on t.id = q.tenant_id where t.slug = 'kenly'`;
+    expect(n!.n).toBe(90);
+    const res = await req("/v1/sessions", { body: { quiz: "kenly/env-and-secrets", track: "Master" }, origin: null, ip: "10.6.6.6" });
+    expect(res.status).toBe(201);
+  });
 });

@@ -2,7 +2,7 @@
 begin;
 create extension if not exists pgtap with schema extensions;
 set search_path = public, extensions;
-select plan(16);
+select plan(21);
 
 insert into auth.users (id, email) values
   ('aaaaaaaa-0000-4000-8000-0000000000a1', 'sa@example.com'),
@@ -81,6 +81,20 @@ select sponsor_count('dddddddd-0000-4000-8000-000000000002', (select ta from ids
 select sponsor_count('dddddddd-0000-4000-8000-000000000002', (select ta from ids), 'result', true);
 select is((select impressions || '/' || clicks from sponsor_offer_stats where offer_id = 'dddddddd-0000-4000-8000-000000000002'), '1/1',
   'impressions and clicks add up per day and placement');
+
+-- Sponsor opt-ins belong to the offer's workspace; only the API writes them.
+insert into sponsor_leads (offer_id, tenant_id, shown_tenant_id, email, consent_text)
+  select id, tenant_id, tenant_id, 'fan@example.com', 'Share my email with Own Co' from sponsor_offers where title = 'Own offer';
+insert into sponsor_leads (offer_id, tenant_id, email, consent_text)
+  values ('dddddddd-0000-4000-8000-000000000002', null, 'market@example.com', 'Share my email with Market Co');
+select pg_temp.as_user('aaaaaaaa-0000-4000-8000-0000000000a1');
+select is((select count(*)::int from sponsor_leads), 1, 'owners see opt-ins for their own offers only, not marketplace ones');
+select throws_ok($$ insert into sponsor_leads (offer_id, tenant_id, email, consent_text)
+  select id, tenant_id, 'x@example.com', 'x' from sponsor_offers where title = 'Own offer' $$, '42501', null, 'members cannot write opt-ins');
+select lives_ok($$ select * from skills_stats((select ta from ids), 7) $$, 'members read Skills analytics');
+select is((select count(*)::int from skills_stats((select ta from ids), 7)), 7, 'one row per day');
+select pg_temp.as_user('bbbbbbbb-0000-4000-8000-0000000000b1');
+select is((select count(*)::int from sponsor_leads), 0, 'other workspaces see no opt-ins');
 
 select * from finish();
 rollback;

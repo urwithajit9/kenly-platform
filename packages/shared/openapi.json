@@ -260,6 +260,9 @@
               "type": "string",
               "maxLength": 200
             }
+          },
+          "extra_time": {
+            "type": "boolean"
           }
         },
         "required": [
@@ -412,6 +415,12 @@
           },
           "click_url": {
             "type": "string"
+          },
+          "consent_text": {
+            "type": [
+              "string",
+              "null"
+            ]
           }
         },
         "required": [
@@ -420,7 +429,8 @@
           "title",
           "body",
           "cta_label",
-          "click_url"
+          "click_url",
+          "consent_text"
         ]
       },
       "CompleteResponse": {
@@ -680,6 +690,12 @@
           "email_verified": {
             "type": "boolean"
           },
+          "tenant_slug": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "sponsored": {
             "anyOf": [
               {
@@ -709,6 +725,7 @@
           "revoked_reason",
           "image_url",
           "email_verified",
+          "tenant_slug",
           "sponsored"
         ]
       },
@@ -828,6 +845,106 @@
           "items"
         ]
       },
+      "SponsorLeadBody": {
+        "type": "object",
+        "properties": {
+          "offer_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "email": {
+            "type": "string",
+            "maxLength": 254,
+            "format": "email"
+          },
+          "consent": {
+            "type": "boolean",
+            "enum": [
+              true
+            ]
+          }
+        },
+        "required": [
+          "offer_id",
+          "email",
+          "consent"
+        ]
+      },
+      "BadgeExportItem": {
+        "type": "object",
+        "properties": {
+          "code": {
+            "type": "string"
+          },
+          "display_name": {
+            "type": "string"
+          },
+          "quiz": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "track": {
+            "$ref": "#/components/schemas/Track"
+          },
+          "score_pct": {
+            "type": "integer"
+          },
+          "visibility": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/Visibility"
+              },
+              {
+                "type": "string"
+              }
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid",
+              "revoked"
+            ]
+          },
+          "email_verified": {
+            "type": "boolean"
+          },
+          "issued_at": {
+            "type": "string"
+          },
+          "verify_url": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "code",
+          "display_name",
+          "quiz",
+          "track",
+          "score_pct",
+          "visibility",
+          "status",
+          "email_verified",
+          "issued_at",
+          "verify_url"
+        ]
+      },
+      "BadgeExportResponse": {
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/BadgeExportItem"
+            }
+          }
+        },
+        "required": [
+          "items"
+        ]
+      },
       "WallBadge": {
         "type": "object",
         "properties": {
@@ -934,11 +1051,30 @@
                 "issued_at"
               ]
             }
+          },
+          "walls": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "tenant": {
+                  "type": "string"
+                },
+                "updated_at": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "tenant",
+                "updated_at"
+              ]
+            }
           }
         },
         "required": [
           "quizzes",
-          "badges"
+          "badges",
+          "walls"
         ]
       },
       "PrivacyRequestBody": {
@@ -1784,6 +1920,103 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/DirectoryResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/sessions/{id}/sponsor-lead": {
+      "post": {
+        "summary": "Opt in to hear from a sponsor shown on the result",
+        "security": [
+          {
+            "sessionToken": []
+          }
+        ],
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "required": true,
+            "name": "id",
+            "in": "path"
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SponsorLeadBody"
+              }
+            }
+          }
+        },
+        "responses": {
+          "204": {
+            "description": "Stored"
+          },
+          "403": {
+            "description": "Offer not shown or not collecting",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Not completed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/badges": {
+      "get": {
+        "summary": "Export badges with an API key (scope badges:read)",
+        "security": [
+          {
+            "apiKey": []
+          }
+        ],
+        "parameters": [
+          {
+            "schema": {
+              "type": "string"
+            },
+            "required": false,
+            "name": "since",
+            "in": "query"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BadgeExportResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Bad key",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
                 }
               }
             }

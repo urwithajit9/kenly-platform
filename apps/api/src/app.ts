@@ -6,7 +6,7 @@ import { clientHash } from "./core/crypto";
 import { errorResponse } from "./core/http";
 import { leadExportRoutes, leadSessionRoutes } from "./modules/leads";
 import { badgeRoutes, skillSessionRoutes } from "./modules/skills";
-import { sponsorRoutes } from "./modules/sponsors";
+import { sponsorRoutes, sponsorSessionRoutes } from "./modules/sponsors";
 import { admin } from "./routes/admin";
 import { pub } from "./routes/public";
 import { sessions } from "./routes/sessions";
@@ -48,6 +48,7 @@ export function createApp(makeDeps: (env: Bindings) => Deps) {
   app.route("/v1/sessions", skillSessionRoutes);
   app.route("/v1", badgeRoutes);
   app.route("/v1", sponsorRoutes);
+  app.route("/v1/sessions", sponsorSessionRoutes);
   app.notFound((c) => c.json({ error: { code: "not_found", message: "Not found" } }, 404));
   app.onError((err, c) => errorResponse(c, err));
   return app;

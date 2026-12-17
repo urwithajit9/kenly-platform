@@ -66,6 +66,8 @@ export const StartSessionBody = z
     track: Track,
     turnstile: z.string().max(4096).optional(),
     utm: z.record(z.string().max(64), z.string().max(200)).optional(),
+    /** Double time on a timed quiz, for people who need it. Never shown on the badge. */
+    extra_time: z.boolean().optional(),
   })
   .openapi("StartSessionBody");
 export type StartSessionBody = z.infer<typeof StartSessionBody>;
@@ -120,8 +122,17 @@ export const Recommendation = z
     body: z.string().nullable(),
     cta_label: z.string(),
     click_url: z.string(),
+    /** Set when the offer collects opt-ins: the exact text of the separate box naming the sponsor. */
+    consent_text: z.string().nullable(),
   })
   .openapi("Recommendation");
+
+/** Opt in to hear from a sponsor shown on the result screen. Separate from the workspace's own opt-in. */
+export const SponsorLeadBody = z
+  .object({ offer_id: z.string().uuid(), email: z.string().email().max(254), consent: z.literal(true) })
+  .openapi("SponsorLeadBody");
+
+
 export type Recommendation = z.infer<typeof Recommendation>;
 
 export const CompleteResponse = z
@@ -171,6 +182,21 @@ export const CertificateClaimResponse = z
   .openapi("CertificateClaimResponse");
 
 export const Visibility = z.enum(["unlisted", "public", "private"]).openapi("Visibility");
+export const BadgeExportItem = z
+  .object({
+    code: z.string(),
+    display_name: z.string(),
+    quiz: z.string().nullable(),
+    track: Track,
+    score_pct: z.number().int(),
+    visibility: Visibility,
+    status: z.enum(["valid", "revoked"]),
+    email_verified: z.boolean(),
+    issued_at: z.string(),
+    verify_url: z.string(),
+  })
+  .openapi("BadgeExportItem");
+export const BadgeExportResponse = z.object({ items: z.array(BadgeExportItem) }).openapi("BadgeExportResponse");
 export const CertificatePatchBody = z.object({ visibility: Visibility }).openapi("CertificatePatchBody");
 
 export const VerifyResponse = z
@@ -190,6 +216,8 @@ export const VerifyResponse = z
     image_url: z.string().nullable(),
     /** The holder confirmed an email address before the badge was issued. */
     email_verified: z.boolean(),
+    /** The workspace's slug, for a link to its badge wall. */
+    tenant_slug: z.string().nullable(),
     /** A sponsored offer shown below the record, if the quiz allows one on the verify page. */
     sponsored: z.union([Recommendation, z.null()]),
   })
@@ -276,6 +304,8 @@ export const SitemapResponse = z
   .object({
     quizzes: z.array(z.object({ tenant: z.string(), quiz: z.string(), updated_at: z.string() })),
     badges: z.array(z.object({ code: z.string(), issued_at: z.string() })),
+    /** Workspaces with at least one public badge: their /wall pages. */
+    walls: z.array(z.object({ tenant: z.string(), updated_at: z.string() })),
   })
   .openapi("SitemapResponse");
 export type SitemapResponse = z.infer<typeof SitemapResponse>;
