@@ -20,7 +20,21 @@ export const LIMITS = {
   maxUploadRows: 500,
   /** Workspaces one person may own. */
   maxOwnedWorkspaces: 5,
+  /** Badge sign-in: codes sent per attempt, guesses per code, minutes a code stays valid. */
+  badgeCodeSends: 3,
+  badgeCodeAttempts: 5,
+  badgeCodeMinutes: 15,
+  /** Network allowance added to each question's time limit. */
+  timeLimitGraceSeconds: 5,
+  /** Clicks counted per client and offer per hour; more still redirect but are not counted. */
+  sponsorClicksPerClientPerHour: 1,
+  /** Badges per page on a workspace's badge wall. */
+  wallPageSize: 48,
 } as const;
+
+/** Where a sponsored offer can appear. */
+export const PLACEMENTS = ["result", "verify", "badge_image"] as const;
+export type Placement = (typeof PLACEMENTS)[number];
 
 export const DEFAULT_QUIZ_CONFIG = {
   beginner: 5,
@@ -29,6 +43,8 @@ export const DEFAULT_QUIZ_CONFIG = {
   pass_mark: 80,
   min_seconds_per_question: 2,
   cooldown_minutes: 10,
+  /** Seconds allowed per question; 0 turns the limit off. Over-time attempts cannot earn a badge. */
+  seconds_per_question: 90,
 } as const;
 export type QuizConfig = { -readonly [K in keyof typeof DEFAULT_QUIZ_CONFIG]: number };
 

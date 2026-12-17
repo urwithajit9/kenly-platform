@@ -42,9 +42,14 @@ export function buildOpenApi() {
     responses: { 204: { description: "Stored" }, 401: err("Bad token"), 409: err("Not completed") },
   });
   r.registerPath({
-    method: "post", path: "/v1/sessions/{id}/certificate", summary: "Claim a badge", security: bearer,
+    method: "post", path: "/v1/sessions/{id}/certificate/code", summary: "Email a one-time code to claim a badge", security: bearer,
+    request: { params: session, body: { content: { "application/json": { schema: S.BadgeCodeBody } } } },
+    responses: { 202: json(S.BadgeCodeResponse, "Code sent"), 400: err("Invalid name"), 403: err("Not eligible"), 409: err("Already claimed or held"), 429: err("Too many codes") },
+  });
+  r.registerPath({
+    method: "post", path: "/v1/sessions/{id}/certificate", summary: "Claim a badge with the emailed code", security: bearer,
     request: { params: session, body: { content: { "application/json": { schema: S.CertificateClaimBody } } } },
-    responses: { 201: json(S.CertificateClaimResponse, "Issued"), 400: err("Invalid name"), 403: err("Not eligible"), 409: err("Already claimed") },
+    responses: { 201: json(S.CertificateClaimResponse, "Issued"), 400: err("Wrong or expired code"), 403: err("Not eligible"), 409: err("Already claimed or held"), 429: err("Too many attempts") },
   });
   r.registerPath({
     method: "patch", path: "/v1/certificates/{code}", summary: "Change badge visibility", security: [{ manageToken: [] }],
@@ -75,6 +80,16 @@ export function buildOpenApi() {
     method: "get", path: "/v1/directory", summary: "Listed quizzes",
     request: { query: z.object({ q: z.string().max(80).optional() }) },
     responses: { 200: json(S.DirectoryResponse) },
+  });
+  r.registerPath({
+    method: "get", path: "/v1/wall/{tenant}", summary: "A workspace's public badges, newest first",
+    request: { params: z.object({ tenant: z.string() }), query: z.object({ quiz: z.string().optional(), cursor: z.string().optional() }) },
+    responses: { 200: json(S.BadgeWallResponse), 404: err("Unknown workspace") },
+  });
+  r.registerPath({
+    method: "get", path: "/v1/r/{offer}", summary: "Sponsored click redirect (counts the click, sends no personal data)",
+    request: { params: z.object({ offer: z.string().uuid() }), query: z.object({ t: z.string(), p: z.enum(["result", "verify", "badge_image"]) }) },
+    responses: { 302: { description: "Redirect to the offer" }, 404: err("Unknown or inactive offer") },
   });
   r.registerPath({
     method: "get", path: "/v1/sitemap", summary: "Indexable pages: listed quizzes and public badges",

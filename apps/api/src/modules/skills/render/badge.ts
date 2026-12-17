@@ -11,6 +11,9 @@ export interface BadgeData {
   issued_at: string;
   code: string;
   state: "valid" | "revoked";
+  email_verified?: boolean;
+  /** Drawn below the card, outside the record, labelled "Sponsored". */
+  sponsor?: { title: string; sponsor_name: string } | null;
 }
 
 export function escapeXml(s: string): string {
@@ -36,13 +39,14 @@ export function badgeSvg(b: BadgeData): string {
 <text x="96" y="352" font-family="sans-serif" font-size="32" fill="#818CF8">${e(b.quiz_title, 44)}</text>
 <text x="96" y="400" font-family="sans-serif" font-size="26" fill="#94A3B8">${e(b.product_name, 40)} · ${b.total_questions} questions · ${date}</text>
 <text x="96" y="520" font-family="monospace" font-size="24" fill="#94A3B8">Assessment authored by ${e(b.tenant_name, 30)} · scored on the Kenly server</text>
-<text x="96" y="556" font-family="monospace" font-size="22" fill="#475569">${e(b.code, 40)}</text>
+<text x="96" y="556" font-family="monospace" font-size="22" fill="#475569">${e(b.code, 40)}${b.email_verified ? " · email verified" : ""}</text>
 <g transform="translate(960 300)">
 <circle r="86" fill="none" stroke="#1E293B" stroke-width="18"/>
 <circle r="86" fill="none" stroke="${revoked ? "#F87171" : "#10B981"}" stroke-width="18" stroke-linecap="round"
  stroke-dasharray="${((ring * pct) / 100).toFixed(1)} ${ring.toFixed(1)}" transform="rotate(-90)"/>
 <text y="18" text-anchor="middle" font-family="sans-serif" font-size="${pct === 100 ? 44 : 52}" font-weight="700" fill="#F8FAFC">${pct}%</text>
 </g>
+${b.sponsor && !revoked ? `<text x="600" y="616" text-anchor="middle" font-family="sans-serif" font-size="18" fill="#64748B">Sponsored · ${e(b.sponsor.title, 50)} · ${e(b.sponsor.sponsor_name, 30)}</text>` : ""}
 ${revoked ? `<text x="960" y="450" text-anchor="middle" font-family="sans-serif" font-size="34" font-weight="700" fill="#F87171">REVOKED</text>` : ""}
 </svg>`;
 }

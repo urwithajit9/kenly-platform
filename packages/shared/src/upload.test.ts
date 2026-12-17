@@ -39,4 +39,13 @@ describe("parseUpload", () => {
     expect(detectFormat("q.md", "")).toBe("markdown");
     expect(detectFormat("x", "[{}]")).toBe("json");
   });
+
+  it("reads topic tags from CSV, Markdown and JSON", () => {
+    const csv = parseUpload("level,question,option_1,option_2,correct_index,topics\nBeginner,What is a crate?,A,B,0,Rust; Cargo Build", "csv");
+    expect(csv.questions[0]!.topics).toEqual(["rust", "cargo-build"]);
+    const md = parseUpload("## [Beginner] t1\nWhat is a crate?\n- [x] A\n- [ ] B\n> Topics: rust, cargo", "markdown");
+    expect(md.questions[0]!.topics).toEqual(["rust", "cargo"]);
+    const js = parseUpload(JSON.stringify([{ level: "Beginner", question: "What is a crate?", options: ["A", "B"], correct_index: 0, topics: ["a", "b", "c", "d", "e", "f"] }]), "json");
+    expect(js.errors[0]!.message).toMatch(/at most 5 topics/);
+  });
 });

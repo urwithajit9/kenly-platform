@@ -54,6 +54,8 @@ export const QuizMeta = z
     turnstile_site_key: z.string().nullable(),
     listed: z.boolean(),
     modules: QuizModules,
+    /** Seconds per question; 0 means no limit. */
+    seconds_per_question: z.number().int(),
   })
   .openapi("QuizMeta");
 export type QuizMeta = z.infer<typeof QuizMeta>;
@@ -78,6 +80,8 @@ export const StartSessionResponse = z
     token: z.string(),
     expires_at: z.string(),
     total: z.number().int(),
+    /** Seconds per question; 0 means no limit. Answers over the limit still count but block a badge. */
+    seconds_per_question: z.number().int(),
     questions: z.array(ServedQuestion),
   })
   .openapi("StartSessionResponse");
@@ -107,6 +111,19 @@ export const MissedQuestion = z
   })
   .openapi("MissedQuestion");
 
+/** A sponsored offer. Always shown labelled "Sponsored"; clicks go through Kenly's redirect. */
+export const Recommendation = z
+  .object({
+    offer_id: z.string().uuid(),
+    sponsor_name: z.string(),
+    title: z.string(),
+    body: z.string().nullable(),
+    cta_label: z.string(),
+    click_url: z.string(),
+  })
+  .openapi("Recommendation");
+export type Recommendation = z.infer<typeof Recommendation>;
+
 export const CompleteResponse = z
   .object({
     score_pct: z.number().int(),
@@ -121,6 +138,8 @@ export const CompleteResponse = z
     /** Null when the Leads module is off: no opt-in form is shown. */
     consent_text: z.string().nullable(),
     modules: QuizModules,
+    /** Sponsored offers; empty unless the quiz turns sponsors on. Never affects score or badge. */
+    recommendations: z.array(Recommendation),
   })
   .openapi("CompleteResponse");
 export type CompleteResponse = z.infer<typeof CompleteResponse>;
@@ -134,8 +153,17 @@ export const LeadBody = z
   .openapi("LeadBody");
 
 export const DISPLAY_NAME_RE = /^[\p{L}\p{N} .'-]{1,60}$/u;
+/** Step 1 of claiming a badge: name on the badge and an email to send a one-time code to. */
+export const BadgeCodeBody = z
+  .object({ display_name: z.string().min(1).max(60), email: z.string().email().max(254) })
+  .openapi("BadgeCodeBody");
+export const BadgeCodeResponse = z
+  .object({ expires_at: z.string(), email_hint: z.string() })
+  .openapi("BadgeCodeResponse");
+
+/** Step 2: the six-digit code from the email. */
 export const CertificateClaimBody = z
-  .object({ display_name: z.string().min(1).max(60) })
+  .object({ code: z.string().regex(/^\d{6}$/) })
   .openapi("CertificateClaimBody");
 
 export const CertificateClaimResponse = z
@@ -160,8 +188,29 @@ export const VerifyResponse = z
     visibility: Visibility.nullable(),
     revoked_reason: z.string().nullable(),
     image_url: z.string().nullable(),
+    /** The holder confirmed an email address before the badge was issued. */
+    email_verified: z.boolean(),
+    /** A sponsored offer shown below the record, if the quiz allows one on the verify page. */
+    sponsored: z.union([Recommendation, z.null()]),
   })
   .openapi("VerifyResponse");
+
+export const WallBadge = z
+  .object({
+    code: z.string(),
+    display_name: z.string(),
+    quiz: z.string(),
+    quiz_title: z.string(),
+    track: Track,
+    score_pct: z.number().int(),
+    issued_at: z.string(),
+  })
+  .openapi("WallBadge");
+export type WallBadge = z.infer<typeof WallBadge>;
+export const BadgeWallResponse = z
+  .object({ tenant: z.string(), tenant_name: z.string(), badges: z.array(WallBadge), next_cursor: z.string().nullable() })
+  .openapi("BadgeWallResponse");
+export type BadgeWallResponse = z.infer<typeof BadgeWallResponse>;
 export type VerifyResponse = z.infer<typeof VerifyResponse>;
 
 export const DirectoryEntry = z

@@ -63,6 +63,14 @@ async function correctShown(sessionId: string, position: number): Promise<number
   return r!.order.indexOf(r!.correct_index);
 }
 
+/** Claim a badge the way the widget does: ask for a code, read it from the email, send it back. */
+async function claimBadge(s: Started, display_name: string, email = `holder${ipCounter++}@example.com`) {
+  const sent = await req(`/v1/sessions/${s.session_id}/certificate/code`, { body: { display_name, email }, token: s.token });
+  if (sent.status !== 202) return sent;
+  const code = emails.filter((m) => m.to === email.toLowerCase()).at(-1)!.subject.slice(0, 6);
+  return req(`/v1/sessions/${s.session_id}/certificate`, { body: { code }, token: s.token });
+}
+
 async function answerAll(s: Started, wrong: number[] = [], ms = 5000) {
   for (const q of s.questions) {
     const right = await correctShown(s.session_id, q.position);
@@ -167,14 +175,15 @@ describe("a full attempt", () => {
     const [l] = await sql`select email, consent_text_version from leads where email = 'dev@example.com'`;
     expect(l).toBeTruthy();
 
-    const claim = await req(`/v1/sessions/${s.session_id}/certificate`, { body: { display_name: "Ada  Lovelace" }, token: s.token });
+    const claim = await claimBadge(s, "Ada  Lovelace", "ada@example.com");
     expect(claim.status).toBe(201);
     const cert = (await claim.json()) as { code: string; manage_url: string };
     expect(cert.code).toMatch(/^kn_[a-z2-7]{26}$/);
-    expect((await req(`/v1/sessions/${s.session_id}/certificate`, { body: { display_name: "Ada" }, token: s.token })).status).toBe(409);
+    expect(emails.at(-1)!.text).toContain(cert.manage_url);
+    expect((await req(`/v1/sessions/${s.session_id}/certificate/code`, { body: { display_name: "Ada", email: "ada@example.com" }, token: s.token })).status).toBe(409);
 
     const v = (await (await req(`/v1/verify/${cert.code}`)).json()) as Record<string, unknown>;
-    expect(v).toMatchObject({ state: "valid", display_name: "Ada Lovelace", track: "Expert", score_pct: 88, total_questions: 8, tenant_name: "Acme Tools" });
+    expect(v).toMatchObject({ state: "valid", display_name: "Ada Lovelace", track: "Expert", score_pct: 88, total_questions: 8, tenant_name: "Acme Tools", email_verified: true, sponsored: null });
 
     const svg = await req(`/v1/verify/${cert.code}/badge.svg`);
     expect(svg.headers.get("content-type")).toContain("image/svg+xml");
@@ -229,7 +238,7 @@ describe("a full attempt", () => {
     await answerAll(s, [], 300);
     const r = (await (await req(`/v1/sessions/${s.session_id}/complete`, { body: {}, token: s.token })).json()) as Record<string, unknown>;
     expect(r).toMatchObject({ passed: true, flagged: true, can_claim_badge: false });
-    expect((await req(`/v1/sessions/${s.session_id}/certificate`, { body: { display_name: "Speedy" }, token: s.token })).status).toBe(403);
+    expect((await req(`/v1/sessions/${s.session_id}/certificate/code`, { body: { display_name: "Speedy", email: "x@example.com" }, token: s.token })).status).toBe(403);
   });
 
   it("flags a second attempt on the same track inside the cooldown", async () => {
@@ -252,7 +261,7 @@ describe("a full attempt", () => {
     const hooks = (r.missed as { product_hook: string | null; explanation: string | null }[]).map((m) => m.product_hook !== null);
     expect(hooks).toEqual([...hooks].sort((x, y) => Number(y) - Number(x)));
     expect((r.missed as { explanation: string | null }[]).every((m) => m.explanation)).toBe(true);
-    expect((await req(`/v1/sessions/${s.session_id}/certificate`, { body: { display_name: "Ada" }, token: s.token })).status).toBe(403);
+    expect((await req(`/v1/sessions/${s.session_id}/certificate/code`, { body: { display_name: "Ada", email: "x@example.com" }, token: s.token })).status).toBe(403);
   });
 });
 
@@ -281,7 +290,7 @@ describe("product modules", () => {
     const lead = await req(`/v1/sessions/${s.session_id}/lead`, { body: { email: "skills@example.com", consent: true }, token: s.token });
     expect(lead.status).toBe(403);
     expect(((await lead.json()) as { error: { code: string } }).error.code).toBe("module_disabled");
-    expect((await req(`/v1/sessions/${s.session_id}/certificate`, { body: { display_name: "Skill Tester" }, token: s.token })).status).toBe(201);
+    expect((await claimBadge(s, "Skill Tester")).status).toBe(201);
   });
 
   it("leads-only quiz: no badge, certificate endpoint refused", async () => {
@@ -292,7 +301,7 @@ describe("product modules", () => {
     expect(r).toMatchObject({ passed: true, can_claim_badge: false, modules: { leads: true, badges: false } });
     expect(r.cta).not.toBeNull();
     expect(r.consent_text).toContain("Acme Tools");
-    expect((await req(`/v1/sessions/${s.session_id}/certificate`, { body: { display_name: "Ada" }, token: s.token })).status).toBe(403);
+    expect((await req(`/v1/sessions/${s.session_id}/certificate/code`, { body: { display_name: "Ada", email: "x@example.com" }, token: s.token })).status).toBe(403);
   });
 
   it("a workspace without the skills product gets no badges even if the quiz asks for them", async () => {
@@ -343,6 +352,7 @@ describe("guards", () => {
 
 describe("privacy requests", () => {
   it("exports and deletes a person's data through an emailed link", async () => {
+    emails.length = 0;
     expect((await req("/v1/privacy/requests", { body: { email: "unknown@example.com", kind: "export" } })).status).toBe(202);
     expect(emails.length).toBe(0);
     await req("/v1/privacy/requests", { body: { email: "dev@example.com", kind: "export" } });
@@ -356,6 +366,19 @@ describe("privacy requests", () => {
     expect((await req("/v1/privacy/confirm", { body: { token: del } })).status).toBe(200);
     const [l] = await sql`select deleted_at from leads where email = 'dev@example.com'`;
     expect(l!.deleted_at).not.toBeNull();
+  });
+
+  it("exports and deletes badges held with an email", async () => {
+    const s = await start("Expert");
+    await answerAll(s);
+    await req(`/v1/sessions/${s.session_id}/complete`, { body: {}, token: s.token });
+    const cert = (await (await claimBadge(s, "Private Person", "privacy-holder@example.com")).json()) as { code: string };
+    await req("/v1/privacy/requests", { body: { email: "privacy-holder@example.com", kind: "export" } });
+    const exp = (await (await req("/v1/privacy/confirm", { body: { token: emails.at(-1)!.text.match(/token=(knr_[\w-]+)/)![1]! } })).json()) as { data: { badges: { code: string }[] } };
+    expect(exp.data.badges.map((b) => b.code)).toEqual([cert.code]);
+    await req("/v1/privacy/requests", { body: { email: "privacy-holder@example.com", kind: "delete" }, ip: "10.7.7.7" });
+    await req("/v1/privacy/confirm", { body: { token: emails.at(-1)!.text.match(/token=(knr_[\w-]+)/)![1]! } });
+    expect(((await (await req(`/v1/verify/${cert.code}`)).json()) as { state: string }).state).toBe("unknown");
   });
 });
 
@@ -440,5 +463,170 @@ describe("admin, API keys, webhooks and jobs", () => {
     expect(emails[0]!.subject).toMatch(/close to its monthly/);
     expect(((await runCron("15 3 * * *", env, deps)) as { warned: number }).warned).toBe(0);
     await sql`update tenants set session_ceiling = null where id = ${TENANT_ID}`;
+  });
+});
+
+describe("kenly skills", () => {
+  const OWN_SPONSOR = "00000000-0000-4000-8000-0000000000a1";
+  const OWN_OFFER = "00000000-0000-4000-8000-0000000000a2";
+  const MARKET_SPONSOR = "00000000-0000-4000-8000-0000000000b1";
+  const MARKET_OFFER = "00000000-0000-4000-8000-0000000000b2";
+  const setQuiz = (modules: Record<string, boolean>, sources = "own") =>
+    sql`update quizzes set modules = ${sql.json(modules)}, sponsor_sources = ${sources} where id = ${QUIZ_ID}`;
+
+  beforeAll(async () => {
+    await sql`insert into sponsors (id, tenant_id, name, website_url) values
+      (${OWN_SPONSOR}, ${TENANT_ID}, 'Acme Academy', 'https://academy.example.com'),
+      (${MARKET_SPONSOR}, null, 'Market Co', 'https://market.example.com')`;
+    // The own offer is tagged "env" (seed questions carry env, secrets, ci), so matching by topic is exercised.
+    await sql`insert into sponsor_offers (id, sponsor_id, title, body, url, placements, topics) values
+      (${OWN_OFFER}, ${OWN_SPONSOR}, 'Env course', 'Go deeper on env files', 'https://academy.example.com/env', '{result,verify,badge_image}', '{env}'),
+      (${MARKET_OFFER}, ${MARKET_SPONSOR}, 'Market course', null, 'https://market.example.com/c', '{result}', '{}')`;
+  });
+  afterAll(async () => {
+    await setQuiz({ leads: true, badges: true, sponsors: false });
+  });
+
+  it("issues a badge only with the emailed code, and one per person, quiz and track", async () => {
+    const s = await start("Beginner");
+    await answerAll(s);
+    await req(`/v1/sessions/${s.session_id}/complete`, { body: {}, token: s.token });
+    expect((await req(`/v1/sessions/${s.session_id}/certificate`, { body: { code: "123456" }, token: s.token })).status).toBe(400);
+    const sent = await req(`/v1/sessions/${s.session_id}/certificate/code`, { body: { display_name: "Grace", email: "Grace@Example.com" }, token: s.token });
+    expect(sent.status).toBe(202);
+    expect(((await sent.json()) as { email_hint: string }).email_hint).toBe("g****@example.com");
+    const code = emails.at(-1)!.subject.slice(0, 6);
+    expect(code).toMatch(/^\d{6}$/);
+    const wrong = await req(`/v1/sessions/${s.session_id}/certificate`, { body: { code: code === "000000" ? "111111" : "000000" }, token: s.token });
+    expect(((await wrong.json()) as { error: { code: string } }).error.code).toBe("wrong_code");
+    expect((await req(`/v1/sessions/${s.session_id}/certificate`, { body: { code }, token: s.token })).status).toBe(201);
+    const [row] = await sql`select holder_hash, email_verified_at from certificates where session_id = ${s.session_id}`;
+    expect(row!.holder_hash).toMatch(/^[0-9a-f]{40}$/);
+    expect(row!.email_verified_at).toBeTruthy();
+    expect(JSON.stringify(row)).not.toContain("grace");
+    expect((await sql`select 1 from badge_claims where session_id = ${s.session_id}`).length).toBe(0);
+
+    // The same person passing the same track again is told they already hold the badge.
+    const again = await start("Beginner");
+    await answerAll(again);
+    await req(`/v1/sessions/${again.session_id}/complete`, { body: {}, token: again.token });
+    const held = await req(`/v1/sessions/${again.session_id}/certificate/code`, { body: { display_name: "Grace", email: "grace@example.com" }, token: again.token });
+    expect(held.status).toBe(409);
+    expect(((await held.json()) as { error: { code: string } }).error.code).toBe("already_held");
+  });
+
+  it("limits wrong guesses and expires codes", async () => {
+    const s = await start("Beginner");
+    await answerAll(s);
+    await req(`/v1/sessions/${s.session_id}/complete`, { body: {}, token: s.token });
+    await req(`/v1/sessions/${s.session_id}/certificate/code`, { body: { display_name: "Guesser", email: "guess@example.com" }, token: s.token });
+    const real = emails.at(-1)!.subject.slice(0, 6);
+    const bad = real === "999999" ? "999998" : "999999";
+    for (let i = 0; i < 5; i++) await req(`/v1/sessions/${s.session_id}/certificate`, { body: { code: bad }, token: s.token });
+    expect((await req(`/v1/sessions/${s.session_id}/certificate`, { body: { code: real }, token: s.token })).status).toBe(429);
+    await req(`/v1/sessions/${s.session_id}/certificate/code`, { body: { display_name: "Guesser", email: "guess@example.com" }, token: s.token });
+    await sql`update badge_claims set expires_at = now() - interval '1 minute' where session_id = ${s.session_id}`;
+    const late = await req(`/v1/sessions/${s.session_id}/certificate`, { body: { code: emails.at(-1)!.subject.slice(0, 6) }, token: s.token });
+    expect(((await late.json()) as { error: { code: string } }).error.code).toBe("code_expired");
+  });
+
+  it("flags over-time attempts: the score stands, the badge does not", async () => {
+    const meta = (await (await req("/v1/quizzes/acme/env-mastery")).json()) as { seconds_per_question: number };
+    expect(meta.seconds_per_question).toBe(90);
+    const s = await start("Beginner");
+    expect((s as unknown as { seconds_per_question: number }).seconds_per_question).toBe(90);
+    await answerAll(s);
+    await sql`update sessions set started_at = now() - interval '10 minutes' where id = ${s.session_id}`;
+    const r = (await (await req(`/v1/sessions/${s.session_id}/complete`, { body: {}, token: s.token })).json()) as Record<string, unknown>;
+    expect(r).toMatchObject({ score_pct: 100, passed: true, flagged: true, can_claim_badge: false });
+    const [row] = await sql`select flags from sessions where id = ${s.session_id}`;
+    expect(row!.flags).toContain("over_time");
+  });
+
+  it("no limit when the quiz sets 0 seconds", async () => {
+    await sql`update quizzes set config = config || '{"seconds_per_question": 0}' where id = ${QUIZ_ID}`;
+    const s = await start("Beginner");
+    await answerAll(s);
+    await sql`update sessions set started_at = now() - interval '10 minutes' where id = ${s.session_id}`;
+    const r = (await (await req(`/v1/sessions/${s.session_id}/complete`, { body: {}, token: s.token })).json()) as Record<string, unknown>;
+    expect(r).toMatchObject({ flagged: false, can_claim_badge: true });
+    await sql`update quizzes set config = config - 'seconds_per_question' where id = ${QUIZ_ID}`;
+  });
+
+  it("shows no sponsored offers unless the quiz turns sponsors on", async () => {
+    await setQuiz({ leads: true, badges: true, sponsors: false });
+    const s = await start("Beginner");
+    await answerAll(s);
+    const r = (await (await req(`/v1/sessions/${s.session_id}/complete`, { body: {}, token: s.token })).json()) as { recommendations: unknown[] };
+    expect(r.recommendations).toEqual([]);
+  });
+
+  it("recommends an own offer, counts impressions and clicks, and sends no personal data", async () => {
+    await setQuiz({ leads: true, badges: true, sponsors: true }, "own");
+    const s = await start("Beginner");
+    await answerAll(s);
+    const r = (await (await req(`/v1/sessions/${s.session_id}/complete`, { body: {}, token: s.token })).json()) as {
+      recommendations: { offer_id: string; sponsor_name: string; title: string; click_url: string }[]; score_pct: number; can_claim_badge: boolean;
+    };
+    expect(r).toMatchObject({ score_pct: 100, can_claim_badge: true });
+    expect(r.recommendations).toHaveLength(1);
+    expect(r.recommendations[0]).toMatchObject({ offer_id: OWN_OFFER, sponsor_name: "Acme Academy", title: "Env course" });
+    const click = r.recommendations[0]!.click_url.replace(env.API_ORIGIN, "");
+    expect(click).not.toContain(s.session_id);
+    const go = await req(click, { origin: null });
+    expect(go.status).toBe(302);
+    expect(go.headers.get("location")).toBe("https://academy.example.com/env");
+    expect(go.headers.get("referrer-policy")).toBe("no-referrer");
+    await req(click, { origin: null }); // same client within the hour: not counted again
+    await req(click.replace(/t=[^&]+/, `t=${TENANT_ID}.forged`), { origin: null, ip: "10.9.9.9" }); // forged: redirects, not counted
+    const [st] = await sql<{ impressions: number; clicks: number }[]>`
+      select sum(impressions)::int as impressions, sum(clicks)::int as clicks from sponsor_offer_stats where offer_id = ${OWN_OFFER} and placement = 'result'`;
+    expect(st).toEqual({ impressions: 1, clicks: 1 });
+  });
+
+  it("uses marketplace offers only when the quiz allows them", async () => {
+    await sql`update sponsor_offers set status = 'paused' where id = ${OWN_OFFER}`;
+    await setQuiz({ leads: true, badges: true, sponsors: true }, "own");
+    const a = await start("Beginner");
+    await answerAll(a);
+    expect(((await (await req(`/v1/sessions/${a.session_id}/complete`, { body: {}, token: a.token })).json()) as { recommendations: unknown[] }).recommendations).toEqual([]);
+    await setQuiz({ leads: true, badges: true, sponsors: true }, "both");
+    const b = await start("Beginner");
+    await answerAll(b);
+    const r = (await (await req(`/v1/sessions/${b.session_id}/complete`, { body: {}, token: b.token })).json()) as { recommendations: { offer_id: string }[] };
+    expect(r.recommendations.map((x) => x.offer_id)).toEqual([MARKET_OFFER]);
+    await sql`update sponsor_offers set status = 'active' where id = ${OWN_OFFER}`;
+  });
+
+  it("puts the offer below the record on the verify page and outside the card on the image", async () => {
+    await setQuiz({ leads: true, badges: true, sponsors: true }, "own");
+    const s = await start("Beginner");
+    await answerAll(s);
+    await req(`/v1/sessions/${s.session_id}/complete`, { body: {}, token: s.token });
+    const cert = (await (await claimBadge(s, "Sponsor Viewer")).json()) as { code: string };
+    const v = (await (await req(`/v1/verify/${cert.code}`)).json()) as { state: string; sponsored: { title: string } | null };
+    expect(v.state).toBe("valid");
+    expect(v.sponsored?.title).toBe("Env course");
+    expect(await (await req(`/v1/verify/${cert.code}/badge.svg`)).text()).toContain("Sponsored · Env course");
+    await setQuiz({ leads: true, badges: true, sponsors: false });
+    expect(((await (await req(`/v1/verify/${cert.code}`)).json()) as { sponsored: unknown }).sponsored).toBeNull();
+    expect(await (await req(`/v1/verify/${cert.code}/badge.svg`)).text()).not.toContain("Sponsored");
+  });
+
+  it("lists only public, valid badges on the workspace wall", async () => {
+    await setQuiz({ leads: true, badges: true, sponsors: false });
+    const s = await start("Beginner");
+    await answerAll(s);
+    await req(`/v1/sessions/${s.session_id}/complete`, { body: {}, token: s.token });
+    const cert = (await (await claimBadge(s, "Wall Person")).json()) as { code: string; manage_url: string };
+    const wall = async () => ((await (await req("/v1/wall/acme")).json()) as { badges: { code: string }[] }).badges.map((b) => b.code);
+    expect(await wall()).not.toContain(cert.code);
+    const token = new URLSearchParams(cert.manage_url.split("#")[1]).get("token")!;
+    await req(`/v1/certificates/${cert.code}`, { method: "PATCH", body: { visibility: "public" }, token });
+    expect(await wall()).toContain(cert.code);
+    const byQuiz = (await (await req("/v1/wall/acme?quiz=env-mastery")).json()) as { tenant_name: string; badges: { quiz: string }[] };
+    expect(byQuiz.tenant_name).toBe("Acme Tools");
+    expect(byQuiz.badges.every((b) => b.quiz === "env-mastery")).toBe(true);
+    expect((await req("/v1/wall/nobody-here")).status).toBe(404);
   });
 });

@@ -29,6 +29,15 @@ Kenly is one core (quizzes, scoring, embeds, signed records, privacy) with produ
   - let the workspace owner turn it off per quiz.
   - On Leads quizzes, sponsors show only when the owner turns them on, because another company's offer competes with the tenant's own call to action.
 
+**Kenly Skills v1 (recorded Dec 17, 2026)**
+
+- [x] **Badge integrity:** time limits plus email sign-in to claim.
+  - Each question has a limit (`seconds_per_question`, default 90, 0 = off). Answers still count after the limit, but the attempt is flagged `over_time` and cannot earn a badge. The clock runs from the previous answer, as the server measures it.
+  - A badge needs a six-digit code emailed to the holder (15 minutes, 3 sends, 5 guesses). The badge keeps an HMAC of the email, never the address. One person holds one valid badge per quiz and track. The manage link is emailed.
+  - Badge wording stays "passed the track"; the verify page adds "Holder: Email confirmed".
+- [x] **Marketplace listing by workspaces:** not in v1. A workspace's own offers show only on its own quizzes; the marketplace holds only offers Kenly adds and reviews (`pnpm moderate offers`).
+- [x] **Sources per quiz:** `quizzes.sponsor_sources` is `own` (default), `marketplace` or `both` (own first).
+
 **Rules for sponsored offers (apply everywhere)**
 
 - Every placement is labelled "Sponsored".
@@ -42,7 +51,7 @@ Kenly is one core (quizzes, scoring, embeds, signed records, privacy) with produ
 |---|---|
 | **Kenly Core** | Workspaces, members and sign-in; question bank, import, near-duplicate warnings, tracks and pool rules; sessions (draw, shuffle, server scoring, flags, rate limits, Turnstile, monthly limits); embeds (`<kenly-quiz>`, iframe, hosted page, React); signed records (HMAC with key ids); events and analytics; webhooks and API keys; privacy export and deletion; moderation; domain proof; directory and sitemap |
 | **Kenly Leads** | Score-band calls to action, product hooks on missed questions, consented lead capture, lead export with API keys, `lead.created` webhooks, funnel analytics |
-| **Kenly Skills** | Badges (claim, verify, image, report, manage), `certificate.issued` webhooks. Next: sponsored recommendations, badge wall, integrity options |
+| **Kenly Skills** | Badges (claim with an emailed code, verify, image, report, manage), time limits, `certificate.issued` webhooks, badge wall, sponsored offers (own and marketplace, matched by topic, counted, redirected) |
 
 **Switches**
 
@@ -56,7 +65,8 @@ Kenly is one core (quizzes, scoring, embeds, signed records, privacy) with produ
 
 **How a result is built.** Core scores the attempt and adds up to three missed questions with explanations. Each enabled module then adds its part:
 - **Leads:** `cta`, `consent_text`, and missed questions with product hooks.
-- **Skills:** `can_claim_badge`, and later `recommendations`.
+- **Skills:** `can_claim_badge`.
+- **Sponsors:** `recommendations` (at most one offer), on any quiz whose owner turns sponsors on.
 
 The response carries `modules`, so the widget renders only what applies. A product endpoint on a quiz without that module returns 403 `module_disabled`.
 
@@ -70,8 +80,10 @@ apps/api/src/
                         sitemap, privacy, beacons), admin (domain proof, API keys, webhook test)
   modules/
     leads/              result part, POST /v1/sessions/{id}/lead, GET /v1/leads
-    skills/             result part, POST /v1/sessions/{id}/certificate, verify, badge image,
-                        report, manage; names, render/badge
+    skills/             result part, POST /v1/sessions/{id}/certificate/code and /certificate,
+                        verify, badge image, report, manage, GET /v1/wall/{tenant}; names, render/badge
+    sponsors/           matching (placement, track, band, topics), result part, impressions,
+                        GET /v1/r/{offer} click redirect
 packages/shared/        the core contract: schemas, OpenAPI, limits, upload parser
 ```
 
@@ -79,7 +91,7 @@ packages/shared/        the core contract: schemas, OpenAPI, limits, upload pars
 
 1. **Merge what is built:** Core plus Leads plus badges. This is the launch.
 2. **Core/modules restructure** (`refactor/core-and-modules`): product flags, module folders, gated results and endpoints, module toggles in the quiz editor. No behaviour change with the default settings.
-3. **Kenly Skills**:
+3. **Kenly Skills** (`feat/skills`, built Dec 17, 2026):
    - topic tags on questions
    - `sponsors` and `sponsor_offers` (marketplace and workspace-owned, with moderation status)
    - matching by topic, score band and missed topics
@@ -88,7 +100,10 @@ packages/shared/        the core contract: schemas, OpenAPI, limits, upload pars
    - a badge wall
 4. **After the beta:** sponsor pricing, if the data supports it.
 
+**How offers are matched.** Eligible offers are active, in date, allow the placement, and fit the track and score band. Topics of missed questions count twice, other served topics once; untagged offers match any quiz at a low weight, and offers on unrelated topics are dropped. Own offers win ties. The verify page matches on the badge track's topics; the badge image keeps the offer chosen at issue, drawn under the card and only while the offer and the quiz still allow it.
+
 ## Still open
 
-- Integrity options for badges (per-question time limits, sign-in before claiming) and whether badge wording can claim more than "passed the track". Document 1 keeps the honest wording until then.
-- Whether workspaces may list their own offers in the marketplace for other workspaces.
+- Whether badge wording can say more than "passed the track" now that holders confirm an email.
+- Consent box for sharing a lead with a named sponsor (the rule above allows it; not built).
+- Sponsor pricing after the beta, from the impression and click counts.

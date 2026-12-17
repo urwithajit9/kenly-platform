@@ -11,6 +11,8 @@ export interface UploadQuestion {
   correct_index: number;
   explanation: string | null;
   product_hook: string | null;
+  /** Topic tags (lowercase slugs, at most five); used to match sponsored offers. */
+  topics: string[];
 }
 export interface UploadError {
   row: number;
@@ -45,6 +47,8 @@ function validate(raw: Raw, row: number, errors: UploadError[]): UploadQuestion 
   const ci = Number(raw["correct_index"]);
   if (!Number.isInteger(ci) || ci < 0 || ci >= options.length) return fail(`correct_index must be between 0 and ${options.length - 1}`);
   const str = (v: unknown) => (typeof v === "string" && v.trim() ? v.trim() : null);
+  const topics = parseTopics(raw["topics"]);
+  if (typeof topics === "string") return fail(topics);
   return {
     external_id: str(raw["id"]) ?? str(raw["external_id"]),
     level,
@@ -53,7 +57,20 @@ function validate(raw: Raw, row: number, errors: UploadError[]): UploadQuestion 
     correct_index: ci,
     explanation: str(raw["explanation"]),
     product_hook: str(raw["product_hook"]),
+    topics,
   };
+}
+
+export const TOPIC_RE = /^[a-z0-9][a-z0-9-]{0,31}$/;
+
+/** Topics from an array or a "rust; memory, async" string. Returns an error message when invalid. */
+export function parseTopics(v: unknown): string[] | string {
+  const list = Array.isArray(v) ? v.map(String) : typeof v === "string" ? v.split(/[;,|]/) : [];
+  const tags = [...new Set(list.map((t) => t.trim().toLowerCase().replace(/\s+/g, "-")).filter(Boolean))];
+  if (tags.length > 5) return "at most 5 topics per question";
+  const badTag = tags.find((t) => !TOPIC_RE.test(t));
+  if (badTag) return `topic "${badTag}" must be letters, digits and dashes (up to 32)`;
+  return tags;
 }
 
 /** Parse CSV with quoted fields (RFC 4180 subset). */
@@ -106,6 +123,7 @@ function fromCsv(input: string): Raw[] {
       correct_index: get("correct_index"),
       explanation: get("explanation"),
       product_hook: get("product_hook"),
+      topics: get("topics"),
     };
   });
 }
@@ -118,6 +136,7 @@ function fromCsv(input: string): Raw[] {
  *   - [x] .env
  *   > Explanation: ...
  *   > Hook: ...
+ *   > Topics: env, secrets
  */
 function fromMarkdown(input: string): Raw[] {
   const blocks = input.split(/^##\s+/m).slice(1);
@@ -130,14 +149,16 @@ function fromMarkdown(input: string): Raw[] {
     const text: string[] = [];
     let explanation = "";
     let hook = "";
+    let topics = "";
     for (const line of lines) {
       const opt = line.match(/^\s*[-*]\s+\[( |x|X)\]\s+(.*)$/);
-      const quote = line.match(/^\s*>\s*(explanation|hook):\s*(.*)$/i);
+      const quote = line.match(/^\s*>\s*(explanation|hook|topics):\s*(.*)$/i);
       if (opt) {
         if (opt[1]!.toLowerCase() === "x") correct = correct === -1 ? options.length : -2;
         options.push(opt[2]!);
       } else if (quote) {
         if (quote[1]!.toLowerCase() === "hook") hook = quote[2]!;
+        else if (quote[1]!.toLowerCase() === "topics") topics = quote[2]!;
         else explanation = quote[2]!;
       } else if (line.trim() && options.length === 0) text.push(line.trim());
     }
@@ -149,6 +170,7 @@ function fromMarkdown(input: string): Raw[] {
       correct_index: correct === -2 ? "multiple" : correct,
       explanation,
       product_hook: hook,
+      topics,
     };
   });
 }

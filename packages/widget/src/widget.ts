@@ -25,6 +25,12 @@ export class KenlyQuiz extends HTMLElement {
   private result?: CompleteResponse;
   private busy = false;
   private open = false;
+  /** When the clock for the current question started: the previous answer, or the start. */
+  private clockFrom = 0;
+  private tick?: ReturnType<typeof setInterval>;
+  private claimHint?: string;
+  private claimName = "";
+  private claimEmail = "";
 
   // Frameworks such as React 19 set unknown props as properties; mirror them to attributes.
   set quiz(v: string) { this.setAttribute("quiz", v); }
@@ -82,7 +88,7 @@ export class KenlyQuiz extends HTMLElement {
       headers: { "content-type": "application/json", ...(this.s ? { authorization: `Bearer ${this.s.token}` } : {}) },
       body: body === undefined ? undefined : JSON.stringify(body),
     });
-    if (res.status === 204 || res.status === 202) return undefined as T;
+    if (res.status === 204) return undefined as T;
     const data = await res.json().catch(() => ({}));
     if (!res.ok) throw new Error((data as { error?: { message?: string } }).error?.message ?? `Request failed (${res.status})`);
     return data as T;
@@ -142,6 +148,31 @@ export class KenlyQuiz extends HTMLElement {
     } else if (e.key === "Enter" && this.picked !== null) void this.act("submit", e.target as HTMLElement, e);
   }
 
+  /** Seconds left on the current question's clock, or null when the quiz has no limit. */
+  private left(): number | null {
+    const lim = this.s?.seconds_per_question ?? 0;
+    return lim > 0 ? Math.max(0, Math.ceil(lim - (Date.now() - this.clockFrom) / 1000)) : null;
+  }
+  private clockText() {
+    const l = this.left();
+    if (l === null) return "";
+    if (l === 0) return "Time is up. You can still answer, but this attempt cannot earn a badge.";
+    return `${this.verdict ? "Next question: " : ""}${Math.floor(l / 60)}:${String(l % 60).padStart(2, "0")} left`;
+  }
+  private startClock() {
+    clearInterval(this.tick);
+    if (!this.s?.seconds_per_question) return;
+    this.tick = setInterval(() => {
+      const el = this.root.querySelector(".clock");
+      if (!el || !this.s || this.result) return clearInterval(this.tick);
+      el.textContent = this.clockText();
+      if (this.left() === 0) el.setAttribute("role", "status"), clearInterval(this.tick); // announce once
+    }, 1000);
+  }
+  disconnectedCallback() {
+    clearInterval(this.tick);
+  }
+
   private render() {
     const m = this.meta;
     if (!m) return;
@@ -171,7 +202,7 @@ export class KenlyQuiz extends HTMLElement {
       .join("");
     return (
       `<div class="bar" role="progressbar" aria-valuemin="0" aria-valuemax="${total}" aria-valuenow="${this.i}" aria-label="Progress"><i style="width:${(this.i / total) * 100}%"></i></div>` +
-      `<p class="muted">Question ${this.i + 1} of ${total}</p><h3 id="qt" class="code" tabindex="-1" ${v ? "" : "data-focus"}>${esc(q.text)}</h3>` +
+      `<p class="muted">Question ${this.i + 1} of ${total}${this.s!.seconds_per_question ? ` · <span class="clock" role="timer">${esc(this.clockText())}</span>` : ""}</p><h3 id="qt" class="code" tabindex="-1" ${v ? "" : "data-focus"}>${esc(q.text)}</h3>` +
       `<div role="radiogroup" aria-labelledby="qt">${opts}</div>` +
       `<div aria-live="polite">${v ? `<p class="${v.correct ? "good" : "warn"}" tabindex="-1" data-focus><b>${v.correct ? "✓ Correct." : "✗ Not quite."}</b> ${esc(v.explanation)}</p>` : ""}</div>` +
       `<p class="err" role="alert"></p>` +
@@ -194,19 +225,25 @@ export class KenlyQuiz extends HTMLElement {
     const missed = r.missed.length
       ? `<h4>Worth a second look</h4><ul class="miss">${r.missed.map((m) => `<li><p class="code">${esc(m.text)}</p>${m.explanation ? `<p class="muted">${esc(m.explanation)}</p>` : ""}${m.product_hook ? `<p>${esc(m.product_hook)}</p>` : ""}</li>`).join("")}</ul>`
       : "";
+    // Sponsored offers: always labelled, visually separate, and outside the score and badge.
+    const spon = (r.recommendations ?? [])
+      .map((o) => `<div class="cta spon"><span class="tag">Sponsored · ${esc(o.sponsor_name)}</span><b>${esc(o.title)}</b>${o.body ? `<p>${esc(o.body)}</p>` : ""}<a class="btn" href="${esc(safeUrl(o.click_url))}" target="_blank" rel="sponsored noopener noreferrer">${esc(o.cta_label)}</a></div>`)
+      .join("");
+    const claim = this.claimHint
+      ? `<form data-f="code" class="f"><label>Code sent to ${esc(this.claimHint)}<input name="k" required inputmode="numeric" pattern="[0-9]{6}" maxlength="6" autocomplete="one-time-code" data-focus></label><button class="btn primary" ${this.busy ? "disabled" : ""}>Confirm and claim</button><button type="button" class="btn link" data-a="resend">Send a new code</button></form>`
+      : `<form data-f="claim" class="f"><label>Name on your badge<input name="n" required maxlength="60" autocomplete="name" value="${esc(this.claimName)}"></label><label>Email, to confirm it is you<input name="e" type="email" required autocomplete="email" value="${esc(this.claimEmail)}"></label><button class="btn primary" ${this.busy ? "disabled" : ""}>Email me a code</button><p class="tiny">We email a six-digit code and then a private link to manage the badge. The badge never shows your email. It says what happened: track, score, questions and date; it is not a certification.</p></form>`;
     return (
       `<div class="res"><svg viewBox="0 0 100 100" width="96" height="96" aria-hidden="true"><circle cx="50" cy="50" r="42" class="rb"/><circle cx="50" cy="50" r="42" class="rf ${r.passed ? "p" : ""}" stroke-dasharray="${(ring * r.score_pct) / 100} ${ring}" transform="rotate(-90 50 50)"/><text x="50" y="57" text-anchor="middle">${r.score_pct}%</text></svg>` +
       `<div><h2 tabindex="-1" data-focus>${r.passed ? `Passed the ${esc(this.track)} track` : "Keep going"}</h2><p class="muted">${r.correct} of ${r.total} correct${r.flagged ? " · this attempt cannot earn a badge" : ""}</p></div></div>` +
       ctaHtml + missed +
-      (this.badgeHtml ?? (r.can_claim_badge
-        ? `<form data-f="claim" class="f"><label>Name on your badge<input name="n" required maxlength="60" autocomplete="name"></label><button class="btn primary" ${this.busy ? "disabled" : ""}>Claim badge</button><p class="tiny">Your badge says what happened: track, score, questions and date. It is not a certification.</p></form>`
-        : "")) +
+      (this.badgeHtml ?? (r.can_claim_badge ? claim : "")) +
       // The opt-in form exists only when the Leads module is on (consent_text is null otherwise).
       (r.consent_text === null
         ? ""
         : this.leadDone
         ? `<p class="good">Thanks, you are on the list.</p>`
         : `<form data-f="lead" class="f"><label>Email (optional)<input name="e" type="email" required autocomplete="email"></label><label class="chk"><input name="c" type="checkbox" required> ${esc(r.consent_text)}</label><button class="btn" ${this.busy ? "disabled" : ""}>Send</button></form>`) +
+      spon +
       `<p class="err" role="alert"></p><button class="btn link" data-a="restart">Try another track</button>`
     );
   }
@@ -254,9 +291,10 @@ export class KenlyQuiz extends HTMLElement {
         this.track = el.dataset.t as Track;
         const utm = Object.fromEntries([...new URLSearchParams(location.search)].filter(([k]) => k.startsWith("utm_")).map(([k, v]) => [k.slice(4), v.slice(0, 200)]));
         this.s = await this.call<StartSessionResponse>("/v1/sessions", { quiz: this.quizRef, track: this.track, turnstile: await this.turnstile(), utm });
-        Object.assign(this, { i: 0, picked: null, verdict: undefined, busy: false, shownAt: Date.now() });
+        Object.assign(this, { i: 0, picked: null, verdict: undefined, busy: false, shownAt: Date.now(), clockFrom: Date.now() });
         this.emit("start", { track: this.track, total: this.s.total });
         this.render();
+        this.startClock();
       } else if (a === "pick") (this.picked = Number(el.dataset.i)), this.render();
       else if (a === "submit") await this.submit();
       else if (a === "next") {
@@ -285,17 +323,29 @@ export class KenlyQuiz extends HTMLElement {
         await this.call(`/v1/sessions/${this.s!.session_id}/lead`, { email: (f.elements.namedItem("e") as HTMLInputElement).value, consent: true });
         Object.assign(this, { busy: false, leadDone: true });
         this.render();
-      } else if (a === "claim") {
+      } else if (a === "claim" || a === "resend") {
         e.preventDefault();
-        const name = ((el as HTMLFormElement).elements.namedItem("n") as HTMLInputElement).value;
+        if (a === "claim") {
+          const f = el as HTMLFormElement;
+          this.claimName = (f.elements.namedItem("n") as HTMLInputElement).value;
+          this.claimEmail = (f.elements.namedItem("e") as HTMLInputElement).value;
+        }
         this.busy = true;
-        const b = await this.call<{ code: string; verify_url: string; manage_url: string }>(`/v1/sessions/${this.s!.session_id}/certificate`, { display_name: name });
+        const sent = await this.call<{ email_hint: string }>(`/v1/sessions/${this.s!.session_id}/certificate/code`, { display_name: this.claimName, email: this.claimEmail });
+        Object.assign(this, { busy: false, claimHint: sent.email_hint });
+        this.render();
+      } else if (a === "code") {
+        e.preventDefault();
+        const code = ((el as HTMLFormElement).elements.namedItem("k") as HTMLInputElement).value.trim();
+        this.busy = true;
+        const b = await this.call<{ code: string; verify_url: string; manage_url: string }>(`/v1/sessions/${this.s!.session_id}/certificate`, { code });
         this.busy = false;
-        this.badgeHtml = `<div class="cta"><b>Your badge is ready</b><p><a href="${esc(safeUrl(b.verify_url))}" target="_blank" rel="noopener">View and share your badge</a></p><p class="tiny">Save this private link to change visibility or delete the badge later; it is shown only once: <a href="${esc(safeUrl(b.manage_url))}" target="_blank" rel="noopener">manage badge</a></p></div>`;
+        this.badgeHtml = `<div class="cta"><b>Your badge is ready</b><p><a href="${esc(safeUrl(b.verify_url))}" target="_blank" rel="noopener">View and share your badge</a></p><p class="tiny">We also emailed you a private link to change visibility or delete the badge later: <a href="${esc(safeUrl(b.manage_url))}" target="_blank" rel="noopener">manage badge</a></p></div>`;
         this.emit("badge", { code: b.code, verifyUrl: b.verify_url });
         this.render();
       } else if (a === "restart") {
-        Object.assign(this, { s: undefined, result: undefined, badgeHtml: undefined, leadDone: false, busy: false });
+        clearInterval(this.tick);
+        Object.assign(this, { s: undefined, result: undefined, badgeHtml: undefined, leadDone: false, busy: false, claimHint: undefined });
         this.render();
       }
     } catch (x) {
@@ -311,6 +361,8 @@ export class KenlyQuiz extends HTMLElement {
     this.busy = true;
     try {
       this.verdict = await this.call<AnswerResponse>(`/v1/sessions/${this.s!.session_id}/answers`, { position: q.position, chosen: this.picked, ms: Date.now() - this.shownAt });
+      // The server times each answer from the previous one, so the next question's clock starts now.
+      this.clockFrom = Date.now();
       this.emit("answer", { position: q.position, correct: this.verdict.correct });
     } finally {
       this.busy = false;
