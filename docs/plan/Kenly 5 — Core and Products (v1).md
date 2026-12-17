@@ -38,6 +38,14 @@ Kenly is one core (quizzes, scoring, embeds, signed records, privacy) with produ
 - [x] **Marketplace listing by workspaces:** not in v1. A workspace's own offers show only on its own quizzes; the marketplace holds only offers Kenly adds and reviews (`pnpm moderate offers`).
 - [x] **Sources per quiz:** `quizzes.sponsor_sources` is `own` (default), `marketplace` or `both` (own first).
 
+**Kenly Skills, second pass (recorded Dec 17, 2026)**
+
+- [x] **Extra time:** on a timed quiz, a person can ask for double time before starting (WCAG 2.2.1 requires a way to extend limits). It is stored on the session and counted in the owner's analytics. It is deliberately **not** shown on the badge or verify page, because that would publicly disclose an accessibility need.
+- [x] **Skills analytics:** badge codes sent, badges issued, claim rate, over-time and extra-time attempts, sponsor impressions, click rate and opt-ins, on the Analytics page.
+- [x] **Sponsor opt-in:** an offer can collect emails only through a separate, unticked box naming the sponsor, on the result screen. Each opt-in stores the exact wording. Opt-ins for own offers go to that workspace (owners and admins); marketplace opt-ins go to Kenly staff (`pnpm moderate sponsor-leads`). The quiz owner's own opt-in is never reused. Privacy export and delete include them.
+- [x] **Badge API and webhooks:** `GET /v1/badges` with an API key (scope `badges:read`); `sponsor.click` and `sponsor_lead.created` webhooks.
+- [x] **Launch prep:** `scripts/deploy-setup.sh` and `docs/DEPLOY.md`; Kenly's own seed quizzes (`kenly/git-essentials`, `kenly/env-and-secrets`, Skills only, marketplace sponsors) via `pnpm seed:kenly`; badge walls in the sitemap and linked from the verify page and the widget.
+
 **Rules for sponsored offers (apply everywhere)**
 
 - Every placement is labelled "Sponsored".
@@ -105,5 +113,4 @@ packages/shared/        the core contract: schemas, OpenAPI, limits, upload pars
 ## Still open
 
 - Whether badge wording can say more than "passed the track" now that holders confirm an email.
-- Consent box for sharing a lead with a named sponsor (the rule above allows it; not built).
 - Sponsor pricing after the beta, from the impression and click counts.
