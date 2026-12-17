@@ -207,11 +207,11 @@ export const VerifyResponse = z
     tenant_name: z.string().nullable(),
     product_name: z.string().nullable(),
     quiz_title: z.string().nullable(),
-    track: Track.nullable(),
+    track: z.union([Track, z.null()]),
     score_pct: z.number().int().nullable(),
     total_questions: z.number().int().nullable(),
     issued_at: z.string().nullable(),
-    visibility: Visibility.nullable(),
+    visibility: z.union([Visibility, z.null()]),
     revoked_reason: z.string().nullable(),
     image_url: z.string().nullable(),
     /** The holder confirmed an email address before the badge was issued. */

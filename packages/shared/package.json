@@ -13,8 +13,8 @@
     "openapi": "tsx scripts/gen-openapi.ts"
   },
   "dependencies": {
-    "@asteasolutions/zod-to-openapi": "^7.3.0",
-    "zod": "^3.24.0"
+    "@asteasolutions/zod-to-openapi": "^9.3.0",
+    "zod": "^4.6.6"
   },
   "devDependencies": {
     "@types/node": "^26.6.12",
