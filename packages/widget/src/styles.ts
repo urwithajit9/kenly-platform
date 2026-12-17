@@ -24,4 +24,4 @@ input{font:inherit;font-size:max(16px,1em);color:inherit;background:var(--kn-bg)
 .sheet{position:fixed;z-index:2147483647;left:50%;top:50%;transform:translate(-50%,-50%);width:min(640px,94vw);max-height:90vh;overflow:auto}
 .sheet .card{max-width:none}.x{position:absolute;right:8px;top:8px;font-size:24px;background:none;border:0;color:inherit;min-width:44px;min-height:44px;cursor:pointer}
 @media (max-width:639px){.sheet{left:0;right:0;bottom:0;top:auto;transform:none;width:100%;max-height:92vh}.sheet .card{border-radius:16px 16px 0 0}}
-@media (prefers-reduced-motion:reduce){.opt{transition:none}.opt:active{transform:none}}`;
+.nav{display:flex;flex-wrap:wrap;align-items:center;gap:8px}.go{position:relative;overflow:hidden}.go span{color:inherit}.fill{position:absolute;left:0;bottom:0;height:3px;width:100%;background:currentColor;opacity:.55;transform-origin:left;animation:kn-fill linear forwards}@keyframes kn-fill{from{transform:scaleX(0)}to{transform:scaleX(1)}}.opt:disabled{cursor:default}.opt.sel:disabled,.opt.ok:disabled,.opt.bad:disabled{opacity:1}@media (prefers-reduced-motion:reduce){.opt{transition:none}.opt:active{transform:none}.fill{display:none}}`;

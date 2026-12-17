@@ -160,6 +160,15 @@ skillSessionRoutes.post("/:id/certificate", zValidator("json", CertificateClaimB
   });
   await event(sql, s.tenant_id, s.quiz_id, s.id, "cert_issued", { track: s.track, score_pct: s.score_pct });
   await enqueue(sql, s.tenant_id, "certificate.issued", { code, track: s.track, score_pct: s.score_pct, verify_url: verifyUrl });
+  // Render the PNG now, after the response, so the email image and share previews load at once.
+  const { renderPng, pngCache } = c.var.deps;
+  if (renderPng && pngCache) {
+    const svg = await badgeSvgFor(c, code).catch(() => null);
+    if (svg) {
+      const key = await pngKey(code, svg);
+      await later(c, renderPng(svg).then((png) => pngCache.put(key, png)).catch((e) => console.error("badge png prerender", code, (e as Error).message)));
+    }
+  }
   return c.json({ code, verify_url: verifyUrl, manage_url: manageUrl, name_status: check.needsReview ? "pending_review" : "ok" }, 201);
 });
 
@@ -246,12 +255,11 @@ badgeRoutes.get("/verify/:code", async (c) => {
   return c.json(view);
 });
 
-// GET /v1/verify/:code/badge.png (or .svg)
-badgeRoutes.get("/verify/:file{kn_[a-z2-7]{26}}/:img{badge\\.(png|svg)}", async (c) => {
-  const code = c.req.param("file");
+/** The badge drawing for a valid or revoked badge, or null. Shared by the image route and claim pre-rendering. */
+async function badgeSvgFor(c: { env: AppEnv["Bindings"]; var: { sql: Sql } }, code: string): Promise<string | null> {
   const cert = await loadCert(c.var.sql, code);
   const view = await verifyView(c, cert, code);
-  if (view.state !== "valid" && view.state !== "revoked") throw notFound("No image for this badge");
+  if (view.state !== "valid" && view.state !== "revoked") return null;
   // The offer chosen at issue is drawn outside the card, and only while it and the quiz allow it.
   let sponsor: { title: string; sponsor_name: string } | null = null;
   if (view.state === "valid" && cert?.sponsor_offer_id && cert.quiz_id) {
@@ -261,17 +269,36 @@ badgeRoutes.get("/verify/:file{kn_[a-z2-7]{26}}/:img{badge\\.(png|svg)}", async 
         and (quiz_effective_modules(q.id) ->> 'sponsors')::boolean`;
     sponsor = o ?? null;
   }
-  const svg = badgeSvg({
+  return badgeSvg({
     sponsor, email_verified: view.email_verified,
     display_name: view.display_name!, quiz_title: view.quiz_title!, product_name: view.product_name!, tenant_name: view.tenant_name!,
     track: view.track!, score_pct: view.score_pct!, total_questions: view.total_questions!, issued_at: view.issued_at!, code, state: view.state,
   });
+}
+
+/** R2 key of a rendered badge: it changes whenever the drawing does (revoked, sponsor ended). */
+const pngKey = async (code: string, svg: string) => `badge/${code}/${(await sha256(svg)).slice(0, 32)}.png`;
+
+/** Runs work after the response when the runtime allows it (Workers); otherwise waits for it (Node, tests). */
+async function later(c: { executionCtx: { waitUntil(p: Promise<unknown>): void } }, job: Promise<unknown>) {
+  try {
+    c.executionCtx.waitUntil(job);
+  } catch {
+    await job;
+  }
+}
+
+// GET /v1/verify/:code/badge.png (or .svg)
+badgeRoutes.get("/verify/:file{kn_[a-z2-7]{26}}/:img{badge\\.(png|svg)}", async (c) => {
+  const code = c.req.param("file");
+  const svg = await badgeSvgFor(c, code);
+  if (!svg) throw notFound("No image for this badge");
   c.header("cache-control", cache(86400));
   const { renderPng, pngCache } = c.var.deps;
   const asSvg = () => c.body(svg, 200, { "content-type": "image/svg+xml; charset=utf-8" });
   if (c.req.param("img") === "badge.svg" || !renderPng) return asSvg();
-  // Rendered once per distinct image: the key changes whenever the drawing does (revoked, sponsor).
-  const key = `badge/${code}/${(await sha256(svg)).slice(0, 32)}.png`;
+  // Rendered once per distinct image, then served from the store.
+  const key = await pngKey(code, svg);
   let png = pngCache ? await pngCache.get(key).catch(() => null) : null;
   if (!png) {
     try {
@@ -281,14 +308,7 @@ badgeRoutes.get("/verify/:file{kn_[a-z2-7]{26}}/:img{badge\\.(png|svg)}", async 
       c.header("cache-control", cache(300));
       return asSvg(); // the badge still shows; PNG is retried in five minutes
     }
-    if (pngCache) {
-      const stored = pngCache.put(key, png).catch((e) => console.error("badge png store", code, (e as Error).message));
-      try {
-        c.executionCtx.waitUntil(stored);
-      } catch {
-        await stored; // no execution context (Node dev server, tests)
-      }
-    }
+    if (pngCache) await later(c, pngCache.put(key, png).catch((e) => console.error("badge png store", code, (e as Error).message)));
   }
   return c.body(png as Uint8Array<ArrayBuffer>, 200, { "content-type": "image/png" });
 });

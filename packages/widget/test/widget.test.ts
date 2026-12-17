@@ -52,7 +52,6 @@ describe("<kenly-quiz>", () => {
     expect($(el, '[data-i="0"]').innerHTML).toContain("&lt;b&gt;");
     for (let q = 0; q < 2; q++) {
       $(el, '[data-i="0"]').click();
-      $(el, '[data-a="submit"]').click();
       await tick();
       expect($(el, "[aria-live]").textContent).toContain("Correct");
       $(el, '[data-a="next"]').click();
@@ -66,6 +65,38 @@ describe("<kenly-quiz>", () => {
     expect(events).toEqual(["start", "answer", "answer", "complete"]);
   });
 
+  it("answers with one tap and moves on by itself; the reader can stay", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    const tick = () => vi.advanceTimersByTimeAsync(1);
+    try {
+      const el = mount();
+      await tick();
+      $(el, '[data-a="start"]').click();
+      await tick(); await tick();
+      expect(el.shadowRoot!.querySelector('[data-a="submit"]')).toBeNull();
+      $(el, '[data-i="1"]').click(); // one tap submits
+      await tick();
+      expect(calls.filter((c) => c.url.includes("/answers")).at(-1)!.body).toMatchObject({ chosen: 1 });
+      expect($(el, '[data-a="next"] .fill')).toBeTruthy();
+      expect(el.shadowRoot!.querySelectorAll('[data-a="pick"]:not([disabled])').length).toBe(0);
+      await vi.advanceTimersByTimeAsync(8000); // auto-advance
+      await tick();
+      expect($(el, ".muted").textContent).toContain("Question 2 of 2");
+      // Number keys answer too; "Stay on this question" stops the auto-advance.
+      $(el, ".opts").dispatchEvent(new KeyboardEvent("keydown", { key: "1", bubbles: true }));
+      await tick();
+      $(el, '[data-a="pause"]').click();
+      await vi.advanceTimersByTimeAsync(20000);
+      expect($(el, '[data-a="next"]').textContent).toContain("See my result");
+      expect(el.shadowRoot!.querySelector('[data-a="pause"]')).toBeNull();
+      $(el, '[data-a="next"]').click();
+      await tick();
+      expect($(el, "h2").textContent).toBe("Passed the Beginner track");
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("hides the opt-in form when the Leads module is off", async () => {
     const original = complete.consent_text;
     (complete as { consent_text: string | null }).consent_text = null;
@@ -75,7 +106,6 @@ describe("<kenly-quiz>", () => {
     await tick(); await tick();
     for (let q = 0; q < 2; q++) {
       $(el, '[data-i="0"]').click();
-      $(el, '[data-a="submit"]').click();
       await tick();
       $(el, '[data-a="next"]').click();
       await tick();
@@ -96,7 +126,6 @@ describe("<kenly-quiz>", () => {
     expect($(el, ".clock").textContent).toMatch(/1:30 left/);
     for (let q = 0; q < 2; q++) {
       $(el, '[data-i="0"]').click();
-      $(el, '[data-a="submit"]').click();
       await tick();
       $(el, '[data-a="next"]').click();
       await tick();
@@ -134,7 +163,6 @@ describe("<kenly-quiz>", () => {
     expect(calls.find((c) => c.url.endsWith("/v1/sessions"))!.body).toMatchObject({ extra_time: true });
     for (let q = 0; q < 2; q++) {
       $(el, '[data-i="0"]').click();
-      $(el, '[data-a="submit"]').click();
       await tick();
       $(el, '[data-a="next"]').click();
       await tick();

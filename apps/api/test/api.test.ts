@@ -522,7 +522,17 @@ describe("kenly skills", () => {
     expect(code).toMatch(/^\d{6}$/);
     const wrong = await req(`/v1/sessions/${s.session_id}/certificate`, { body: { code: code === "000000" ? "111111" : "000000" }, token: s.token });
     expect(((await wrong.json()) as { error: { code: string } }).error.code).toBe("wrong_code");
-    expect((await req(`/v1/sessions/${s.session_id}/certificate`, { body: { code }, token: s.token })).status).toBe(201);
+    // With a PNG store, the badge image is rendered right after the claim, before anyone opens it.
+    const prerendered = new Map<string, Uint8Array>();
+    deps.pngCache = { get: async (k) => prerendered.get(k) ?? null, put: async (k, p) => void prerendered.set(k, p) };
+    try {
+      const issued = await req(`/v1/sessions/${s.session_id}/certificate`, { body: { code }, token: s.token });
+      expect(issued.status).toBe(201);
+      const badgeCode = ((await issued.json()) as { code: string }).code;
+      expect([...prerendered.keys()]).toEqual([expect.stringMatching(new RegExp(`^badge/${badgeCode}/[0-9a-f]{32}\\.png$`))]);
+    } finally {
+      delete deps.pngCache;
+    }
     const [row] = await sql`select holder_hash, email_verified_at from certificates where session_id = ${s.session_id}`;
     expect(row!.holder_hash).toMatch(/^[0-9a-f]{40}$/);
     expect(row!.email_verified_at).toBeTruthy();
