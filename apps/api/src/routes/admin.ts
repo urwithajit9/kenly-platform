@@ -5,11 +5,11 @@ import { ApiKeyCreateBody } from "@kenly/shared";
 import { Hono } from "hono";
 import type { Context } from "hono";
 import type { AppEnv } from "../env";
-import { verifyAdminJwt } from "../lib/auth";
-import { randomToken, sha256 } from "../lib/crypto";
-import { bearer, forbidden, notFound, unauthorized } from "../lib/http";
-import { validationHook } from "../lib/validate";
-import { deliverOne } from "../lib/webhooks";
+import { verifyAdminJwt } from "../core/auth";
+import { randomToken, sha256 } from "../core/crypto";
+import { bearer, forbidden, notFound, unauthorized } from "../core/http";
+import { validationHook } from "../core/validate";
+import { deliverOne } from "../core/webhooks";
 
 export const admin = new Hono<AppEnv>();
 
@@ -78,21 +78,4 @@ admin.post("/webhooks/:id/test", async (c) => {
   await requireRole(c, w.tenant_id, ["owner", "admin"]);
   const status = await deliverOne(c.var.deps.fetch, w.url, w.secret, { type: "test", created_at: new Date().toISOString(), data: {} });
   return c.json({ status });
-});
-
-// GET /v1/leads with a tenant API key (scope leads:read).
-export const apiKeyLeads = new Hono<AppEnv>();
-apiKeyLeads.get("/", async (c) => {
-  const key = bearer(c);
-  if (!key?.startsWith("knk_")) throw unauthorized("API key required");
-  const [k] = await c.var.sql<{ id: string; tenant_id: string; scopes: string[] }[]>`
-    select id, tenant_id, scopes from api_keys where key_hash = ${await sha256(key)} and revoked_at is null`;
-  if (!k || !k.scopes.includes("leads:read")) throw unauthorized("API key is not valid");
-  await c.var.sql`update api_keys set last_used_at = now() where id = ${k.id}`;
-  const since = c.req.query("since");
-  const sinceDate = since && !Number.isNaN(Date.parse(since)) ? new Date(since) : new Date(0);
-  const rows = await c.var.sql<{ email: string; name: string | null; consent_text_version: string; consent_at: Date; created_at: Date }[]>`
-    select email, name, consent_text_version, consent_at, created_at from leads
-    where tenant_id = ${k.tenant_id} and deleted_at is null and created_at >= ${sinceDate} order by created_at limit 5000`;
-  return c.json({ items: rows.map((r) => ({ ...r, consent_at: r.consent_at.toISOString(), created_at: r.created_at.toISOString() })) });
 });

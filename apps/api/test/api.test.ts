@@ -10,8 +10,8 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { createApp } from "../src/app";
 import type { Bindings, Deps } from "../src/env";
 import { runCron } from "../src/jobs";
-import { resetRateLimits } from "../src/lib/ratelimit";
-import { signPayload } from "../src/lib/webhooks";
+import { resetRateLimits } from "../src/core/ratelimit";
+import { signPayload } from "../src/core/webhooks";
 
 const require = createRequire(import.meta.url);
 const ADMIN = process.env.TEST_PG_ADMIN_URL ?? "postgres://postgres@127.0.0.1:54322/postgres";
@@ -247,8 +247,60 @@ describe("a full attempt", () => {
     expect(r.passed).toBe(false);
     expect(r.band).toBe("<60");
     expect(r.cta.headline).toMatch(/fundamentals/);
-    expect(r.missed.length).toBeGreaterThan(0);
+    expect(r.missed.length).toBe(3);
+    // Misses with a product hook come first; the rest follow with their explanations.
+    const hooks = (r.missed as { product_hook: string | null; explanation: string | null }[]).map((m) => m.product_hook !== null);
+    expect(hooks).toEqual([...hooks].sort((x, y) => Number(y) - Number(x)));
+    expect((r.missed as { explanation: string | null }[]).every((m) => m.explanation)).toBe(true);
     expect((await req(`/v1/sessions/${s.session_id}/certificate`, { body: { display_name: "Ada" }, token: s.token })).status).toBe(403);
+  });
+});
+
+describe("product modules", () => {
+  const setModules = (m: Record<string, boolean>) =>
+    sql`update quizzes set modules = ${sql.json(m)} where id = ${QUIZ_ID}`;
+  afterAll(async () => {
+    await setModules({ leads: true, badges: true, sponsors: false });
+    await sql`update tenants set products = '{leads,skills}' where id = ${TENANT_ID}`;
+  });
+
+  it("exposes the effective modules in quiz metadata", async () => {
+    const meta = (await (await req("/v1/quizzes/acme/env-mastery")).json()) as { modules: unknown };
+    expect(meta.modules).toEqual({ leads: true, badges: true, sponsors: false });
+  });
+
+  it("skills-only quiz: no CTA, hooks or opt-in; lead endpoint refused; badge still claimable", async () => {
+    await setModules({ leads: false, badges: true, sponsors: false });
+    const s = await start("Beginner");
+    await answerAll(s, [0]);
+    const r = (await (await req(`/v1/sessions/${s.session_id}/complete`, { body: {}, token: s.token })).json()) as Record<string, unknown> & { missed: { product_hook: unknown; explanation: unknown }[] };
+    expect(r).toMatchObject({ score_pct: 80, passed: true, cta: null, consent_text: null, can_claim_badge: true, modules: { leads: false, badges: true } });
+    expect(r.missed).toHaveLength(1);
+    expect(r.missed[0]).toMatchObject({ product_hook: null });
+    expect(r.missed[0]!.explanation).toBeTruthy();
+    const lead = await req(`/v1/sessions/${s.session_id}/lead`, { body: { email: "skills@example.com", consent: true }, token: s.token });
+    expect(lead.status).toBe(403);
+    expect(((await lead.json()) as { error: { code: string } }).error.code).toBe("module_disabled");
+    expect((await req(`/v1/sessions/${s.session_id}/certificate`, { body: { display_name: "Skill Tester" }, token: s.token })).status).toBe(201);
+  });
+
+  it("leads-only quiz: no badge, certificate endpoint refused", async () => {
+    await setModules({ leads: true, badges: false, sponsors: false });
+    const s = await start("Beginner");
+    await answerAll(s);
+    const r = (await (await req(`/v1/sessions/${s.session_id}/complete`, { body: {}, token: s.token })).json()) as Record<string, unknown>;
+    expect(r).toMatchObject({ passed: true, can_claim_badge: false, modules: { leads: true, badges: false } });
+    expect(r.cta).not.toBeNull();
+    expect(r.consent_text).toContain("Acme Tools");
+    expect((await req(`/v1/sessions/${s.session_id}/certificate`, { body: { display_name: "Ada" }, token: s.token })).status).toBe(403);
+  });
+
+  it("a workspace without the skills product gets no badges even if the quiz asks for them", async () => {
+    await setModules({ leads: true, badges: true, sponsors: false });
+    await sql`update tenants set products = '{leads}' where id = ${TENANT_ID}`;
+    const meta = (await (await req("/v1/quizzes/acme/env-mastery")).json()) as { modules: Record<string, boolean> };
+    expect(meta.modules.badges).toBe(false);
+    await sql`update tenants set products = '{leads,skills}' where id = ${TENANT_ID}`;
   });
 });
 

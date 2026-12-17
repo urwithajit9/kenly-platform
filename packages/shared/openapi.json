@@ -42,6 +42,25 @@
           "Master"
         ]
       },
+      "QuizModules": {
+        "type": "object",
+        "properties": {
+          "leads": {
+            "type": "boolean"
+          },
+          "badges": {
+            "type": "boolean"
+          },
+          "sponsors": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "leads",
+          "badges",
+          "sponsors"
+        ]
+      },
       "QuizMeta": {
         "type": "object",
         "properties": {
@@ -109,6 +128,9 @@
           },
           "listed": {
             "type": "boolean"
+          },
+          "modules": {
+            "$ref": "#/components/schemas/QuizModules"
           }
         },
         "required": [
@@ -124,7 +146,8 @@
           "tracks",
           "pass_mark",
           "turnstile_site_key",
-          "listed"
+          "listed",
+          "modules"
         ]
       },
       "Error": {
@@ -344,7 +367,10 @@
             ]
           },
           "product_hook": {
-            "type": "string"
+            "type": [
+              "string",
+              "null"
+            ]
           }
         },
         "required": [
@@ -388,7 +414,13 @@
             "type": "boolean"
           },
           "consent_text": {
-            "type": "string"
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "modules": {
+            "$ref": "#/components/schemas/QuizModules"
           }
         },
         "required": [
@@ -401,7 +433,8 @@
           "cta",
           "missed",
           "can_claim_badge",
-          "consent_text"
+          "consent_text",
+          "modules"
         ]
       },
       "LeadBody": {

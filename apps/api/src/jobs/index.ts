@@ -1,7 +1,7 @@
 import { LIMITS } from "@kenly/shared";
 import type { Bindings, Deps } from "../env";
-import { sendEmail } from "../lib/email";
-import { processDue } from "../lib/webhooks";
+import { sendEmail } from "../core/email";
+import { processDue } from "../core/webhooks";
 
 export const CRONS = { everyMinute: "* * * * *", hourly: "0 * * * *", daily: "15 3 * * *" } as const;
 

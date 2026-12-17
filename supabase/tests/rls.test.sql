@@ -2,7 +2,7 @@
 begin;
 create extension if not exists pgtap with schema extensions;
 set search_path = public, extensions;
-select plan(29);
+select plan(33);
 
 -- Fixtures (as the migration owner).
 insert into auth.users (id, email) values
@@ -112,6 +112,17 @@ select pg_temp.as_user('bbbbbbbb-0000-4000-8000-000000000001');
 select throws_ok($$ select * from tenant_members_with_email((select ta from ids)) $$, '42501', null, 'outsiders cannot list members');
 select pg_temp.as_user('cccccccc-0000-4000-8000-000000000001');
 select throws_ok($$ select add_member_by_email((select ta from ids), 'b@example.com', 'admin') $$, '42501', null, 'only owners add members');
+
+-- 6c. Products and modules
+select pg_temp.as_user('aaaaaaaa-0000-4000-8000-000000000001');
+select lives_ok($$ update tenants set products = '{leads}' where slug = 'tenant-a' $$, 'owners choose their products');
+select is((select quiz_effective_modules(id) from quizzes where title = 'A Quiz'),
+  '{"leads": true, "badges": false, "sponsors": false}'::jsonb, 'badges need the skills product');
+select throws_ok($$ update tenants set products = '{billing}' where slug = 'tenant-a' $$, '23514', null, 'unknown products are refused');
+select pg_temp.as_user('cccccccc-0000-4000-8000-000000000001');
+update quizzes set modules = '{"leads":false,"badges":true,"sponsors":false}';
+select pg_temp.as_owner();
+select is((select modules ->> 'leads' from quizzes where title = 'A Quiz'), 'true', 'viewers cannot change modules');
 
 -- 7. Anonymous callers reach nothing
 select pg_temp.as_anon();

@@ -34,3 +34,8 @@ export type QuizConfig = { -readonly [K in keyof typeof DEFAULT_QUIZ_CONFIG]: nu
 
 /** Each pool must hold at least this many times the questions served. */
 export const POOL_MULTIPLIER = 3;
+
+/** Products a workspace can use. Both are on by default; each quiz then picks its modules. */
+export const PRODUCTS = ["leads", "skills"] as const;
+export type Product = (typeof PRODUCTS)[number];
+export const DEFAULT_QUIZ_MODULES = { leads: true, badges: true, sponsors: false } as const;

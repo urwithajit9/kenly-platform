@@ -146,6 +146,7 @@ Two repositories, joined by one typed API contract.
 | 2. Backend | Stack, schema, RLS, API, scoring, privacy, jobs, tests |
 | 3. Frontend | Web app, design system, embed widget, SEO, tests |
 | 4. Infrastructure | Services, cost, deploys, backups, runbook |
+| 5. Core and products | Kenly Core, Kenly Leads, Kenly Skills, module switches, sponsor decisions |
 
 ```text
 kenly-platform/          hand-written, pnpm monorepo

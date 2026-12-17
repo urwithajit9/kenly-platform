@@ -1,9 +1,9 @@
 import { describe, expect, it } from "vitest";
 import { DEFAULT_QUIZ_CONFIG } from "@kenly/shared";
-import { band, draw, median, optionOrder, pickCta, score, shuffle, toOriginal, toShown } from "../src/lib/scoring";
-import { canonical, newCode, signSnapshot, verifySnapshot, type Snapshot } from "../src/lib/cert";
-import { checkDisplayName } from "../src/lib/names";
-import { base32, clientHash } from "../src/lib/crypto";
+import { band, draw, median, optionOrder, pickCta, score, shuffle, toOriginal, toShown } from "../src/core/scoring";
+import { canonical, newCode, signSnapshot, verifySnapshot, type Snapshot } from "../src/core/cert";
+import { checkDisplayName } from "../src/modules/skills/names";
+import { base32, clientHash } from "../src/core/crypto";
 
 const cfg = { ...DEFAULT_QUIZ_CONFIG };
 
