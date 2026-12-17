@@ -247,7 +247,11 @@ describe("a full attempt", () => {
     expect(r.passed).toBe(false);
     expect(r.band).toBe("<60");
     expect(r.cta.headline).toMatch(/fundamentals/);
-    expect(r.missed.length).toBeGreaterThan(0);
+    expect(r.missed.length).toBe(3);
+    // Misses with a product hook come first; the rest follow with their explanations.
+    const hooks = (r.missed as { product_hook: string | null; explanation: string | null }[]).map((m) => m.product_hook !== null);
+    expect(hooks).toEqual([...hooks].sort((x, y) => Number(y) - Number(x)));
+    expect((r.missed as { explanation: string | null }[]).every((m) => m.explanation)).toBe(true);
     expect((await req(`/v1/sessions/${s.session_id}/certificate`, { body: { display_name: "Ada" }, token: s.token })).status).toBe(403);
   });
 });

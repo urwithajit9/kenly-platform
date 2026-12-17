@@ -20,11 +20,12 @@ export const leadsModule: ProductModule = {
       select min_score, headline, body, cta_type as type, cta_label as label, cta_value as value
       from cta_rules where quiz_id = ${s.quiz_id}`;
     const cta = pickCta(rules, scorePct);
-    const missed = await sql<{ position: number; text: string; explanation: string | null; product_hook: string }[]>`
+    // Up to three misses: those with a product hook first, then the rest with their explanations.
+    const missed = await sql<{ position: number; text: string; explanation: string | null; product_hook: string | null }[]>`
       select a.position, q.question_text as text, q.explanation, q.product_hook
       from session_answers a join questions q on q.id = a.question_id
-      where a.session_id = ${s.id} and not a.is_correct and q.product_hook is not null
-      order by a.position limit 3`;
+      where a.session_id = ${s.id} and not a.is_correct
+      order by (q.product_hook is null), a.position limit 3`;
     const [meta] = await sql<{ consent_text: string; tenant_name: string; product_name: string }[]>`
       select t.consent_text, t.name as tenant_name, p.name as product_name
       from tenants t join quizzes q on q.tenant_id = t.id join products p on p.id = q.product_id
