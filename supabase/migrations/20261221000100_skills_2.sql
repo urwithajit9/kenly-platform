@@ -73,3 +73,8 @@ language sql stable security definer set search_path = public as $$
 $$;
 revoke execute on function public.mod_sponsor_leads(uuid) from public, anon, authenticated;
 grant execute on function public.mod_sponsor_leads(uuid) to service_role;
+
+-- Webhook endpoints receive the Skills events too.
+alter table public.webhook_endpoints alter column event_names
+  set default '{lead.created,certificate.issued,sponsor.click,sponsor_lead.created}';
+update public.webhook_endpoints set event_names = array(select distinct unnest(event_names || '{sponsor.click,sponsor_lead.created}'::text[]));
