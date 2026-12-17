@@ -27,19 +27,106 @@ WRANGLER=(npx --yes wrangler)
 
 say() { printf '\n\033[1m== %s\033[0m\n' "$*"; }
 run() { if [ "$DRY" = 1 ]; then printf '  $ %s\n' "$*"; else "$@"; fi; }
-need() { [ -n "${!1:-}" ] || { echo "Missing $1 (see the top of this script)"; exit 2; }; }
 secret() { # name value
   if [ "$DRY" = 1 ]; then echo "  $ wrangler secret put $1 ${WENV[*]} (value hidden)"; return; fi
   printf '%s' "$2" | (cd apps/api && "${WRANGLER[@]}" secret put "$1" "${WENV[@]}" >/dev/null) && echo "  set $1"
 }
 
-say "0. Checks"
-need SUPABASE_URL; need SUPABASE_DB_URL; need SUPABASE_POOLER_URL
-for t in node npx psql openssl; do command -v "$t" >/dev/null || { echo "Install $t first"; exit 2; }; done
-# The Supabase CLI records applied migrations, which the deploy workflow relies on later.
-command -v supabase >/dev/null || { echo "Install the Supabase CLI first (https://supabase.com/docs/guides/cli)"; exit 2; }
-[ "$DRY" = 1 ] || "${WRANGLER[@]}" whoami >/dev/null || { echo "Run: npx wrangler login"; exit 2; }
-echo "  environment: $ENV_NAME"
+say "0. Preflight (read-only; runs in DRY_RUN too)"
+FAILS=0
+ok()   { printf '  \033[32mOK\033[0m    %s\n' "$*"; }
+bad()  { printf '  \033[31mNEEDED\033[0m %s\n' "$1"; if [ -n "${2:-}" ]; then printf '         fix: %s\n' "$2"; fi; FAILS=$((FAILS+1)); }
+warn() { printf '  \033[33mWARN\033[0m  %s\n' "$1"; if [ -n "${2:-}" ]; then printf '         %s\n' "$2"; fi; }
+atleast() { [ "$(printf '%s\n%s\n' "$2" "$1" | sort -V | head -1)" = "$2" ]; }  # version >= minimum
+
+echo " Tools"
+for t in git curl openssl; do
+  command -v "$t" >/dev/null && ok "$t" || bad "$t is not installed" "sudo apt install $t"
+done
+if command -v node >/dev/null; then v=$(node -v | tr -d v); atleast "$v" 20 && ok "node $v" || bad "node $v is older than 20" "install Node 20+ (GUIDE.md section 1)"
+else bad "node is not installed" "install Node 20+ (GUIDE.md section 1)"; fi
+if command -v pnpm >/dev/null; then v=$(pnpm -v); atleast "$v" 10 && ok "pnpm $v" || bad "pnpm $v is older than 10" "npm install -g pnpm@10.28.0"
+else bad "pnpm is not installed" "npm install -g pnpm@10.28.0"; fi
+command -v psql >/dev/null && ok "psql $(psql --version | awk '{print $3}')" || bad "psql is not installed" "sudo apt install postgresql-client"
+command -v supabase >/dev/null && ok "supabase CLI $(supabase --version 2>/dev/null | tail -1)" \
+  || bad "Supabase CLI is not installed" "brew install supabase/tap/supabase (or see supabase.com/docs/guides/cli)"
+HAVE_DIG=0; command -v dig >/dev/null && { HAVE_DIG=1; ok "dig"; } || warn "dig is not installed: DNS checks skipped" "sudo apt install dnsutils"
+
+echo " Repository"
+b=$(git rev-parse --abbrev-ref HEAD 2>/dev/null || echo "?")
+if [ "$b" = "$BRANCH" ]; then ok "on branch $b"; else warn "on branch $b, not $BRANCH" "deploy what is merged: git switch $BRANCH && git pull"; fi
+[ -z "$(git status --porcelain --untracked-files=no 2>/dev/null)" ] && ok "no uncommitted changes" \
+  || warn "uncommitted changes" "step 3 edits apps/api/wrangler.toml; commit your other changes first so that edit stands alone"
+[ -d node_modules ] && [ -d apps/api/node_modules ] && ok "dependencies installed" || bad "dependencies are not installed" "pnpm install"
+
+echo " Cloudflare"
+if command -v node >/dev/null && WHO=$("${WRANGLER[@]}" whoami 2>&1) && ! grep -qi "not authenticated" <<<"$WHO"; then
+  ok "wrangler is logged in"
+  n=$(grep -cE '│ .+ │ [0-9a-f]{32} │' <<<"$WHO" || true)
+  if [ "${n:-0}" -gt 1 ] && [ -z "${CLOUDFLARE_ACCOUNT_ID:-}" ]; then
+    warn "you have $n Cloudflare accounts" "export CLOUDFLARE_ACCOUNT_ID=<the one that holds kenly.dev> (see: npx wrangler whoami)"
+  fi
+else
+  bad "wrangler is not logged in" "npx wrangler login"
+fi
+if [ "$HAVE_DIG" = 1 ]; then
+  ns=$(dig +short NS kenly.dev 2>/dev/null)
+  grep -q "ns.cloudflare.com" <<<"$ns" && ok "kenly.dev uses Cloudflare nameservers" \
+    || bad "kenly.dev does not use Cloudflare nameservers (got: ${ns:-nothing})" "add the zone in Cloudflare and set its nameservers at the registrar (GUIDE.md section 7)"
+fi
+warn "badge PNG images need the Workers Paid plan (\$5/mo): the free plan's 10 ms CPU limit is too low for rendering" \
+  "without it, /badge.png fails; /badge.svg and everything else work (plan document 4)"
+
+echo " Supabase"
+need() { [ -n "${!1:-}" ] && return 0; bad "$1 is not set" "$2"; return 1; }
+REF=""
+if need SUPABASE_URL "export SUPABASE_URL=https://<ref>.supabase.co"; then
+  if [[ "$SUPABASE_URL" =~ ^https://([a-z0-9]{20})\.supabase\.co/?$ ]]; then REF="${BASH_REMATCH[1]}"; ok "SUPABASE_URL (project $REF)"
+  else bad "SUPABASE_URL should look like https://<20-letter ref>.supabase.co" "copy Project URL from Project Settings → Data API"; fi
+fi
+if need SUPABASE_POOLER_URL "read -rs SUPABASE_POOLER_URL && export SUPABASE_POOLER_URL   # Connect → Session pooler"; then
+  P="$SUPABASE_POOLER_URL"
+  if [[ "$P" == *"[YOUR-PASSWORD]"* ]]; then bad "SUPABASE_POOLER_URL still contains [YOUR-PASSWORD]" "put the database password in its place"
+  elif ! [[ "$P" =~ ^postgres(ql)?://postgres\.([a-z0-9]{20}):[^@]+@[^/]+\.pooler\.supabase\.com:([0-9]+)/ ]]; then
+    bad "SUPABASE_POOLER_URL is not a session pooler string" "Connect → Session pooler: postgres://postgres.<ref>:<password>@aws-…-us-east-1.pooler.supabase.com:5432/postgres"
+  else
+    pref="${BASH_REMATCH[2]}"; port="${BASH_REMATCH[3]}"
+    if [ "$port" != 5432 ]; then bad "SUPABASE_POOLER_URL uses port $port (transaction mode)" "use the Session pooler string, port 5432"
+    elif [ -n "$REF" ] && [ "$pref" != "$REF" ]; then bad "SUPABASE_POOLER_URL is for project $pref, SUPABASE_URL for $REF" "copy both from the same project"
+    else ok "SUPABASE_POOLER_URL (session pooler, project $pref)"; fi
+  fi
+fi
+if need SUPABASE_DB_URL 'export SUPABASE_DB_URL="$SUPABASE_POOLER_URL"'; then
+  if command -v psql >/dev/null && PGCONNECT_TIMEOUT=10 psql "$SUPABASE_DB_URL" -tAc 'select 1' >/dev/null 2>&1; then
+    ok "database answers on SUPABASE_DB_URL"
+  else
+    bad "cannot connect with SUPABASE_DB_URL" "check the password (URL-encode @ : / or reset it), and status.supabase.com"
+  fi
+fi
+
+echo " Email and alerts"
+if [ -n "${RESEND_API_KEY:-}" ]; then
+  [[ "$RESEND_API_KEY" == re_* ]] && ok "RESEND_API_KEY is set" || bad "RESEND_API_KEY does not start with re_" "copy the key from Resend → API Keys"
+  if [ "$HAVE_DIG" = 1 ]; then
+    [ -n "$(dig +short TXT resend._domainkey.kenly.dev 2>/dev/null)" ] && ok "Resend DKIM record for kenly.dev found" \
+      || warn "no Resend DKIM record on kenly.dev" "verify kenly.dev in Resend → Domains, or emails will be rejected"
+    [ -n "$(dig +short TXT _dmarc.kenly.dev 2>/dev/null)" ] && ok "DMARC record found" \
+      || warn "no DMARC record on kenly.dev" "add TXT _dmarc = v=DMARC1; p=none;  (mail is more likely to land in spam without it)"
+  fi
+else
+  warn "RESEND_API_KEY is not set" "badge codes and privacy links will only be logged, not emailed"
+fi
+[ -n "${ALERT_EMAIL:-}" ] && ok "ALERT_EMAIL is set" || warn "ALERT_EMAIL is not set" "signature-mismatch and ceiling alerts go nowhere"
+[ -z "${KENLY_OWNER_EMAIL:-}" ] || warn "KENLY_OWNER_EMAIL is set" "it only works for an account that already exists; on the first run leave it unset (DEPLOY.md step 4)"
+
+echo
+if [ "$FAILS" -gt 0 ]; then
+  echo "  $FAILS item(s) NEEDED. Fix them and run this script again (nothing has been changed)."
+  exit 2
+fi
+echo "  environment: $ENV_NAME. Preflight passed."
+echo "  Not checked here (do them by hand): Supabase Auth URL configuration (Site URL https://kenly.dev,"
+echo "  redirect https://kenly.dev/app), and the GitHub secrets in DEPLOY.md step 5."
 
 say "1. Database migrations"
 run supabase db push --db-url "$SUPABASE_DB_URL"

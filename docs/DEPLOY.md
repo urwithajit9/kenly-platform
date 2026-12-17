@@ -53,11 +53,13 @@ export ALERT_EMAIL=you@example.com     # signature-mismatch and ceiling alerts
 # KENLY_OWNER_EMAIL: leave unset on the first run (kenly.dev isn't up yet). After you sign up, run
 #   KENLY_DATABASE_URL="$SUPABASE_DB_URL" KENLY_OWNER_EMAIL=you@example.com pnpm seed:kenly
 
-DRY_RUN=1 bash scripts/deploy-setup.sh    # read what it will do
+DRY_RUN=1 bash scripts/deploy-setup.sh    # preflight checks, then what it will do
 bash scripts/deploy-setup.sh
 ```
 
 The script, step by step:
+
+0. **Preflight** (read-only, also in a dry run). Checks the tools (git, curl, openssl, Node 20+, pnpm 10+, psql, Supabase CLI, dig), the branch and uncommitted changes, `wrangler` login and kenly.dev's Cloudflare nameservers, the Supabase URL and session pooler string (same project, port 5432, no `[YOUR-PASSWORD]`) and a test connection, and the Resend key with kenly.dev's DKIM and DMARC records. Each problem prints a `fix:` line. If anything is NEEDED, the script stops before changing anything.
 
 1. Applies migrations with `supabase db push`.
 2. Creates Hyperdrive `kenly` on the session pooler.
