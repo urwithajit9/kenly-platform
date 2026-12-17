@@ -212,3 +212,11 @@ export const LeadExportItem = z
     created_at: z.string(),
   })
   .openapi("LeadExportItem");
+
+export const SitemapResponse = z
+  .object({
+    quizzes: z.array(z.object({ tenant: z.string(), quiz: z.string(), updated_at: z.string() })),
+    badges: z.array(z.object({ code: z.string(), issued_at: z.string() })),
+  })
+  .openapi("SitemapResponse");
+export type SitemapResponse = z.infer<typeof SitemapResponse>;

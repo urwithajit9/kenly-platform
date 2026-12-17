@@ -190,6 +190,14 @@ describe("a full attempt", () => {
     expect(patched.status).toBe(200);
     expect(((await (await req(`/v1/verify/${cert.code}`)).json()) as { state: string }).state).toBe("private");
 
+    // Only public badges appear in the sitemap.
+    const listed = async () => ((await (await req("/v1/sitemap")).json()) as { badges: { code: string }[] }).badges.map((b) => b.code);
+    expect(await listed()).not.toContain(cert.code);
+    await req(`/v1/certificates/${cert.code}`, { method: "PATCH", body: { visibility: "public" }, token: manageToken });
+    expect(await listed()).toContain(cert.code);
+    const sm = (await (await req("/v1/sitemap")).json()) as { quizzes: { tenant: string; quiz: string }[] };
+    expect(sm.quizzes).toContainEqual(expect.objectContaining({ tenant: "acme", quiz: "env-mastery" }));
+
     // A record edited in the database no longer verifies.
     await sql`update certificates set visibility = 'public', score_pct = 100 where verification_code = ${cert.code}`;
     expect(((await (await req(`/v1/verify/${cert.code}`)).json()) as { state: string }).state).toBe("altered");
