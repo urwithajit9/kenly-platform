@@ -44,6 +44,8 @@ export async function runCron(cron: string, env: Bindings, deps: Deps) {
   if (cron === CRONS.daily) {
     const [row] = await sql<{ r: unknown }[]>`select job_retention() as r`;
     const r = row?.r;
+    // Unused badge codes hold an email address: drop them a day after they expire.
+    await sql`delete from badge_claims where expires_at < now() - interval '1 day'`;
     const warned = await ceilingWarnings(env, deps);
     return { retention: r, warned };
   }

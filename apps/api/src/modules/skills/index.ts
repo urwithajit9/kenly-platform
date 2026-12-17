@@ -1,16 +1,18 @@
-// Kenly Skills: badges (claim, verify, image, report, manage). Sponsored recommendations and the
-// badge wall land here next (plan document 5). Signing itself is core (core/cert.ts).
+// Kenly Skills: badges (claim with an emailed code, verify, image, report, manage) and the badge
+// wall. Sponsored offers live in modules/sponsors. Signing itself is core (core/cert.ts).
 import { zValidator } from "@hono/zod-validator";
-import { CertificateClaimBody, CertificatePatchBody, ReportBody, type VerifyResponse } from "@kenly/shared";
+import { BadgeCodeBody, CertificateClaimBody, CertificatePatchBody, LIMITS, ReportBody, type VerifyResponse, type WallBadge } from "@kenly/shared";
 import { Hono } from "hono";
 import type { Sql } from "postgres";
 import type { AppEnv } from "../../env";
 import { newCode, signSnapshot, verifySnapshot } from "../../core/cert";
-import { randomToken, sha256 } from "../../core/crypto";
+import { hmac, randomInt, randomToken, safeEqual, sha256 } from "../../core/crypto";
+import { sendEmail } from "../../core/email";
 import { bad, bearer, conflict, edgeCache as cache, forbidden, notFound, tooMany, unauthorized } from "../../core/http";
 import type { ProductModule } from "../../core/modules";
 import { allow } from "../../core/ratelimit";
-import { event, loadSession, requireModule } from "../../core/session";
+import { event, loadSession, requireModule, type SessionRow } from "../../core/session";
+import { countImpressions, matchOffers, sessionTopics, toRecommendation } from "../sponsors";
 import { validationHook } from "../../core/validate";
 import { enqueue } from "../../core/webhooks";
 import { checkDisplayName, PLACEHOLDER_NAME } from "./names";
@@ -28,15 +30,80 @@ export const skillsModule: ProductModule = {
 /** Mounted under /v1/sessions. */
 export const skillSessionRoutes = new Hono<AppEnv>();
 
-// POST /v1/sessions/:id/certificate: claim a badge for a passing, unflagged attempt.
+/** HMAC of a normalised email: recognises a holder without storing a readable address on the badge. */
+export async function holderHash(env: AppEnv["Bindings"], email: string) {
+  return (await hmac(`holder:${env.BADGE_SIGNING_SECRET}`, email.trim().toLowerCase())).slice(0, 40);
+}
+
+function sixDigits(): string {
+  return String(randomInt(1_000_000)).padStart(6, "0");
+}
+
+function maskEmail(email: string): string {
+  const [user = "", domain = ""] = email.split("@");
+  return `${user.slice(0, 1)}${"*".repeat(Math.max(1, Math.min(user.length - 1, 6)))}@${domain}`;
+}
+
+async function eligible(sql: Sql, s: SessionRow) {
+  requireModule(s, "badges");
+  if (s.status === "flagged") throw forbidden("This attempt cannot earn a badge", "flagged");
+  if (s.status !== "completed" || (s.score_pct ?? 0) < s.config.pass_mark) throw forbidden("A passing score is needed for a badge", "not_passed");
+  const [row] = await sql`select 1 from certificates where session_id = ${s.id}`;
+  if (row) throw conflict("A badge was already claimed for this attempt", "already_claimed");
+}
+
+async function alreadyHeld(sql: Sql, s: SessionRow, hash: string) {
+  const [held] = await sql`select 1 from certificates where quiz_id = ${s.quiz_id} and track = ${s.track}
+    and holder_hash = ${hash} and status = 'valid'`;
+  if (held) throw conflict("This email already holds this badge; use the manage link from the first email", "already_held");
+}
+
+// POST /v1/sessions/:id/certificate/code: step 1, email a one-time code.
+skillSessionRoutes.post("/:id/certificate/code", zValidator("json", BadgeCodeBody, validationHook), async (c) => {
+  const sql = c.var.sql;
+  const s = await loadSession(sql, (c.req.param("id") ?? ""), bearer(c));
+  await eligible(sql, s);
+  const body = c.req.valid("json");
+  const check = checkDisplayName(body.display_name);
+  if (!check.ok) throw bad(check.reason, "invalid_name");
+  const email = body.email.trim().toLowerCase();
+  const hash = await holderHash(c.env, email);
+  await alreadyHeld(sql, s, hash);
+  const code = sixDigits();
+  const expires = new Date(Date.now() + LIMITS.badgeCodeMinutes * 60_000);
+  const [row] = await sql<{ sends: number }[]>`
+    insert into badge_claims (session_id, tenant_id, display_name, email, holder_hash, code_hash, expires_at)
+    values (${s.id}, ${s.tenant_id}, ${body.display_name}, ${email}, ${hash}, ${await sha256(`${s.id}:${code}`)}, ${expires})
+    on conflict (session_id) do update set display_name = excluded.display_name, email = excluded.email,
+      holder_hash = excluded.holder_hash, code_hash = excluded.code_hash, expires_at = excluded.expires_at,
+      attempts = 0, sends = badge_claims.sends + 1
+    returning sends`;
+  if (row!.sends > LIMITS.badgeCodeSends) throw tooMany("Too many codes for this attempt", "too_many_codes");
+  const [q] = await sql<{ title: string }[]>`select title from quizzes where id = ${s.quiz_id}`;
+  await sendEmail(c.env, c.var.deps, {
+    to: email,
+    subject: `${code} is your Kenly badge code`,
+    text: `Your code to claim the ${s.track} badge for "${q!.title}" is ${code}.\n\nIt expires in ${LIMITS.badgeCodeMinutes} minutes. If you did not take this quiz, ignore this email.`,
+  });
+  await event(sql, s.tenant_id, s.quiz_id, s.id, "badge_code_sent", { track: s.track });
+  return c.json({ expires_at: expires.toISOString(), email_hint: maskEmail(email) }, 202);
+});
+
+// POST /v1/sessions/:id/certificate: step 2, the emailed code issues the badge.
 skillSessionRoutes.post("/:id/certificate", zValidator("json", CertificateClaimBody, validationHook), async (c) => {
   const sql = c.var.sql;
   const env = c.env;
   const s = await loadSession(sql, (c.req.param("id") ?? ""), bearer(c));
-  requireModule(s, "badges");
-  if (s.status === "flagged") throw forbidden("This attempt cannot earn a badge", "flagged");
-  if (s.status !== "completed" || (s.score_pct ?? 0) < s.config.pass_mark) throw forbidden("A passing score is needed for a badge", "not_passed");
-  const check = checkDisplayName(c.req.valid("json").display_name);
+  await eligible(sql, s);
+  const [claim] = await sql<{ display_name: string; email: string; holder_hash: string; code_hash: string; attempts: number; expires_at: Date }[]>`
+    update badge_claims set attempts = attempts + 1 where session_id = ${s.id}
+    returning display_name, email, holder_hash, code_hash, attempts, expires_at`;
+  if (!claim) throw bad("Ask for a code first", "no_code");
+  if (claim.attempts > LIMITS.badgeCodeAttempts) throw tooMany("Too many wrong codes; ask for a new one", "too_many_attempts");
+  if (claim.expires_at.getTime() < Date.now()) throw bad("This code has expired; ask for a new one", "code_expired");
+  if (!safeEqual(await sha256(`${s.id}:${c.req.valid("json").code}`), claim.code_hash)) throw bad("That code is not right", "wrong_code");
+  await alreadyHeld(sql, s, claim.holder_hash);
+  const check = checkDisplayName(claim.display_name);
   if (!check.ok) throw bad(check.reason, "invalid_name");
 
   const [info] = await sql<{ tenant_name: string; product_name: string; quiz_title: string; pool_size: number; correct: number }[]>`
@@ -58,27 +125,39 @@ skillSessionRoutes.post("/:id/certificate", zValidator("json", CertificateClaimB
     total_questions: s.total_questions,
     issued_at: issuedAt.toISOString(),
   };
+  // A sponsored offer for the badge image is chosen once, so the image stays stable.
+  const topics = await sessionTopics(sql, s.id);
+  const [imageOffer] = await matchOffers(sql, {
+    tenantId: s.tenant_id, quizId: s.quiz_id, placement: "badge_image", track: s.track, topics: topics.all, missedTopics: topics.missed,
+  });
   const manageToken = randomToken("knm");
-  const inserted = await sql`
-    insert into certificates (verification_code, tenant_id, quiz_id, session_id, tenant_name, product_name, quiz_title, track,
-      display_name, name_status, score_pct, correct_count, total_questions, pool_size, signature, manage_token_hash, issued_at)
-    values (${code}, ${s.tenant_id}, ${s.quiz_id}, ${s.id}, ${snapshot.tenant_name}, ${snapshot.product_name}, ${snapshot.quiz_title},
-      ${s.track}, ${check.name}, ${check.needsReview ? "pending_review" : "ok"}, ${snapshot.score_pct}, ${info!.correct},
-      ${s.total_questions}, ${info!.pool_size}, ${await signSnapshot(snapshot, env.BADGE_SIGNING_SECRET)},
-      ${await sha256(manageToken)}, ${issuedAt})
-    on conflict (session_id) do nothing returning 1`;
+  let inserted;
+  try {
+    inserted = await sql`
+      insert into certificates (verification_code, tenant_id, quiz_id, session_id, tenant_name, product_name, quiz_title, track,
+        display_name, name_status, score_pct, correct_count, total_questions, pool_size, signature, manage_token_hash, issued_at,
+        holder_hash, email_verified_at, sponsor_offer_id)
+      values (${code}, ${s.tenant_id}, ${s.quiz_id}, ${s.id}, ${snapshot.tenant_name}, ${snapshot.product_name}, ${snapshot.quiz_title},
+        ${s.track}, ${check.name}, ${check.needsReview ? "pending_review" : "ok"}, ${snapshot.score_pct}, ${info!.correct},
+        ${s.total_questions}, ${info!.pool_size}, ${await signSnapshot(snapshot, env.BADGE_SIGNING_SECRET)},
+        ${await sha256(manageToken)}, ${issuedAt}, ${claim.holder_hash}, now(), ${imageOffer?.id ?? null})
+      on conflict (session_id) do nothing returning 1`;
+  } catch (e) {
+    if ((e as { code?: string }).code === "23505") throw conflict("This email already holds this badge", "already_held");
+    throw e;
+  }
   if (!inserted.length) throw conflict("A badge was already claimed for this attempt", "already_claimed");
+  await sql`delete from badge_claims where session_id = ${s.id}`;
+  const verifyUrl = `${env.WEB_ORIGIN}/verify/${code}`;
+  const manageUrl = `${env.WEB_ORIGIN}/badge/manage#code=${code}&token=${manageToken}`;
+  await sendEmail(env, c.var.deps, {
+    to: claim.email,
+    subject: `Your ${s.track} badge for ${info!.quiz_title}`,
+    text: `Your badge is ready.\n\nShare it: ${verifyUrl}\n\nManage it (keep this link private; it lets you hide or delete the badge): ${manageUrl}`,
+  });
   await event(sql, s.tenant_id, s.quiz_id, s.id, "cert_issued", { track: s.track, score_pct: s.score_pct });
-  await enqueue(sql, s.tenant_id, "certificate.issued", { code, track: s.track, score_pct: s.score_pct, verify_url: `${env.WEB_ORIGIN}/verify/${code}` });
-  return c.json(
-    {
-      code,
-      verify_url: `${env.WEB_ORIGIN}/verify/${code}`,
-      manage_url: `${env.WEB_ORIGIN}/badge/manage#code=${code}&token=${manageToken}`,
-      name_status: check.needsReview ? "pending_review" : "ok",
-    },
-    201,
-  );
+  await enqueue(sql, s.tenant_id, "certificate.issued", { code, track: s.track, score_pct: s.score_pct, verify_url: verifyUrl });
+  return c.json({ code, verify_url: verifyUrl, manage_url: manageUrl, name_status: check.needsReview ? "pending_review" : "ok" }, 201);
 });
 
 /** Mounted under /v1: verify, badge image, report, manage. */
@@ -88,6 +167,7 @@ type CertRow = {
   verification_code: string; tenant_id: string | null; tenant_name: string; product_name: string; quiz_title: string; track: string;
   display_name: string; name_status: string; score_pct: number; total_questions: number; issued_at: Date; signature: string;
   visibility: "unlisted" | "public" | "private"; status: "valid" | "revoked" | "deleted"; revoked_reason: string | null; manage_token_hash: string;
+  quiz_id: string | null; email_verified_at: Date | null; sponsor_offer_id: string | null;
 };
 
 export async function loadCert(sql: Sql, code: string): Promise<CertRow | null> {
@@ -100,6 +180,7 @@ export async function verifyView(c: { env: AppEnv["Bindings"] }, cert: CertRow |
   const empty: VerifyResponse = {
     state: "unknown", code, display_name: null, tenant_name: null, product_name: null, quiz_title: null, track: null,
     score_pct: null, total_questions: null, issued_at: null, visibility: null, revoked_reason: null, image_url: null,
+    email_verified: false, sponsored: null,
   };
   if (!cert || cert.status === "deleted") return empty;
   if (cert.visibility === "private" && cert.status === "valid") return { ...empty, state: "private", visibility: "private" };
@@ -121,6 +202,8 @@ export async function verifyView(c: { env: AppEnv["Bindings"] }, cert: CertRow |
     visibility: cert.visibility,
     revoked_reason: cert.status === "revoked" ? cert.revoked_reason : null,
     image_url: `${c.env.API_ORIGIN}/v1/verify/${code}/badge.png`,
+    email_verified: cert.email_verified_at !== null,
+    sponsored: null,
   };
 }
 
@@ -130,6 +213,14 @@ badgeRoutes.get("/verify/:code", async (c) => {
   const cert = await loadCert(c.var.sql, code);
   const view = await verifyView(c, cert, code);
   if (view.state === "altered") console.error(`ALERT signature mismatch for ${code}`);
+  // A sponsored offer, below the record, only on valid badges and only if the quiz allows it there.
+  if (view.state === "valid" && cert?.tenant_id && cert.quiz_id) {
+    const [offer] = await matchOffers(c.var.sql, { tenantId: cert.tenant_id, quizId: cert.quiz_id, placement: "verify", track: cert.track as never });
+    if (offer) {
+      view.sponsored = await toRecommendation(c.env, offer, cert.tenant_id, "verify");
+      await countImpressions(c.var.sql, cert.tenant_id, cert.quiz_id, null, "verify", [offer]);
+    }
+  }
   if (cert?.tenant_id && view.state !== "unknown") {
     const ref = c.req.header("referer");
     let host: string | null = null;
@@ -147,7 +238,17 @@ badgeRoutes.get("/verify/:file{kn_[a-z2-7]{26}}/:img{badge\\.(png|svg)}", async 
   const cert = await loadCert(c.var.sql, code);
   const view = await verifyView(c, cert, code);
   if (view.state !== "valid" && view.state !== "revoked") throw notFound("No image for this badge");
+  // The offer chosen at issue is drawn outside the card, and only while it and the quiz allow it.
+  let sponsor: { title: string; sponsor_name: string } | null = null;
+  if (view.state === "valid" && cert?.sponsor_offer_id && cert.quiz_id) {
+    const [o] = await c.var.sql<{ title: string; sponsor_name: string }[]>`
+      select o.title, s.name as sponsor_name from sponsor_offers o join sponsors s on s.id = o.sponsor_id join quizzes q on q.id = ${cert.quiz_id}
+      where o.id = ${cert.sponsor_offer_id} and o.status = 'active' and s.status = 'active' and 'badge_image' = any(o.placements)
+        and (quiz_effective_modules(q.id) ->> 'sponsors')::boolean`;
+    sponsor = o ?? null;
+  }
   const svg = badgeSvg({
+    sponsor, email_verified: view.email_verified,
     display_name: view.display_name!, quiz_title: view.quiz_title!, product_name: view.product_name!, tenant_name: view.tenant_name!,
     track: view.track!, score_pct: view.score_pct!, total_questions: view.total_questions!, issued_at: view.issued_at!, code, state: view.state,
   });
@@ -191,4 +292,30 @@ badgeRoutes.delete("/certificates/:code", async (c) => {
   await requireManage(c, code, bearer(c));
   await c.var.sql`update certificates set status = 'deleted', display_name = 'Deleted', visibility = 'private' where verification_code = ${code}`;
   return c.body(null, 204);
+});
+
+// GET /v1/wall/:tenant?quiz=&cursor=  public badges of a workspace, newest first.
+badgeRoutes.get("/wall/:tenant", async (c) => {
+  const sql = c.var.sql;
+  const tenant = c.req.param("tenant") ?? "";
+  if (!/^[a-z0-9][a-z0-9-]{1,62}$/.test(tenant)) throw notFound("Unknown workspace");
+  const [t] = await sql<{ id: string; name: string }[]>`select id, name from tenants where slug = ${tenant} and status = 'active'`;
+  if (!t) throw notFound("Unknown workspace");
+  const quiz = c.req.query("quiz") ?? null;
+  const cursor = c.req.query("cursor");
+  const before = cursor && !Number.isNaN(Date.parse(cursor)) ? new Date(cursor) : null;
+  const rows = await sql<(Omit<WallBadge, "issued_at"> & { issued_at: Date })[]>`
+    select c.verification_code as code, c.display_name, q.slug as quiz, c.quiz_title, c.track, c.score_pct, c.issued_at
+    from certificates c join quizzes q on q.id = c.quiz_id
+    where c.tenant_id = ${t.id} and c.status = 'valid' and c.visibility = 'public' and c.name_status = 'ok'
+      and (${quiz}::text is null or q.slug = ${quiz}) and (${before}::timestamptz is null or c.issued_at < ${before})
+    order by c.issued_at desc limit ${LIMITS.wallPageSize + 1}`;
+  const page = rows.slice(0, LIMITS.wallPageSize);
+  c.header("cache-control", cache(300));
+  return c.json({
+    tenant,
+    tenant_name: t.name,
+    badges: page.map((r) => ({ ...r, issued_at: r.issued_at.toISOString() })),
+    next_cursor: rows.length > LIMITS.wallPageSize ? page[page.length - 1]!.issued_at.toISOString() : null,
+  });
 });

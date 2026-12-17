@@ -20,9 +20,11 @@ import { verifyTurnstile } from "../core/turnstile";
 import { validationHook } from "../core/validate";
 import { leadsModule } from "../modules/leads";
 import { skillsModule } from "../modules/skills";
+import { countImpressions, sponsorsModule } from "../modules/sponsors";
+import type { Bindings } from "../env";
 
 /** Product modules, in the order their result parts are applied. */
-const PRODUCT_MODULES = [leadsModule, skillsModule];
+const PRODUCT_MODULES = [leadsModule, skillsModule, sponsorsModule];
 
 export const sessions = new Hono<AppEnv>();
 
@@ -87,6 +89,7 @@ sessions.post("/", zValidator("json", StartSessionBody, validationHook), async (
       token,
       expires_at: row!.expires_at.toISOString(),
       total: size,
+      seconds_per_question: config.seconds_per_question,
       questions: served.map((q, position) => ({
         position,
         id: q.id,
@@ -131,10 +134,10 @@ sessions.post("/:id/answers", zValidator("json", AnswerBody, validationHook), as
 });
 
 /** Core result plus the parts each enabled product module adds. */
-async function buildResult(sql: Sql, s: SessionRow, flags: string[], scorePct: number, correct: number): Promise<CompleteResponse> {
+async function buildResult(sql: Sql, env: Bindings, s: SessionRow, flags: string[], scorePct: number, correct: number): Promise<CompleteResponse> {
   const passed = scorePct >= s.config.pass_mark;
   const flagged = flags.length > 0;
-  const ctx = { sql, session: s, scorePct, passed, flagged };
+  const ctx = { sql, env, session: s, scorePct, passed, flagged };
   const result: CompleteResponse = {
     score_pct: scorePct,
     correct,
@@ -147,6 +150,7 @@ async function buildResult(sql: Sql, s: SessionRow, flags: string[], scorePct: n
     can_claim_badge: false,
     consent_text: null,
     modules: s.modules,
+    recommendations: [],
   };
   for (const m of PRODUCT_MODULES) if (m.enabled(s)) Object.assign(result, await m.result(ctx));
   return result;
@@ -160,13 +164,22 @@ sessions.post("/:id/complete", async (c) => {
     const [agg] = await sql<{ correct: number }[]>`
       select count(*) filter (where is_correct)::int as correct from session_answers where session_id = ${s.id}`;
     const correct = agg?.correct ?? 0;
-    return c.json(await buildResult(sql, s, s.flags, s.score_pct ?? 0, correct));
+    return c.json(await buildResult(sql, c.env, s, s.flags, s.score_pct ?? 0, correct));
   }
-  const answers = await sql<{ is_correct: boolean; ms_taken: number | null }[]>`
-    select is_correct, ms_taken from session_answers where session_id = ${s.id} order by position`;
+  const answers = await sql<{ is_correct: boolean; ms_taken: number | null; answered_at: Date }[]>`
+    select is_correct, ms_taken, answered_at from session_answers where session_id = ${s.id} order by position`;
   if (answers.length < s.total_questions) throw conflict(`Answer all ${s.total_questions} questions first`, "unanswered");
 
   const flags = [...s.flags];
+  // Time limit: each answer must arrive within the limit (plus a network allowance) of the previous
+  // one, or of the start. Over-time answers still count; the attempt just cannot earn a badge.
+  if (s.config.seconds_per_question > 0) {
+    const [st] = await sql<{ started_at: Date }[]>`select started_at from sessions where id = ${s.id}`;
+    const allowMs = (s.config.seconds_per_question + LIMITS.timeLimitGraceSeconds) * 1000;
+    let prev = st!.started_at.getTime();
+    const times = answers.map((a) => a.answered_at.getTime()).sort((a, b) => a - b);
+    if (times.some((t) => { const over = t - prev > allowMs; prev = t; return over; })) flags.push("over_time");
+  }
   if (s.client_hash) {
     const [rep] = await sql<{ n: number }[]>`
       select count(*)::int as n from sessions where quiz_id = ${s.quiz_id} and client_hash = ${s.client_hash}
@@ -178,8 +191,9 @@ sessions.post("/:id/complete", async (c) => {
     update sessions set status = ${r.flags.length ? "flagged" : "completed"}, completed_at = now(),
       score_pct = ${r.score_pct}, correct_count = ${r.correct}, flags = ${r.flags}
     where id = ${s.id} and status = 'in_progress' returning 1`;
-  const result = await buildResult(sql, s, r.flags, r.score_pct, r.correct);
+  const result = await buildResult(sql, c.env, s, r.flags, r.score_pct, r.correct);
   if (updated.length) {
+    await countImpressions(sql, s.tenant_id, s.quiz_id, s.id, "result", result.recommendations.map((x) => ({ id: x.offer_id })));
     await event(sql, s.tenant_id, s.quiz_id, s.id, "session_complete", { score_pct: r.score_pct, band: r.band, passed: r.passed, flagged: r.flags.length > 0 });
     if (result.cta) await event(sql, s.tenant_id, s.quiz_id, s.id, "cta_view", { cta_type: result.cta.type, band: r.band });
   }

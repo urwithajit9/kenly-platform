@@ -2,7 +2,7 @@
 --   * topic tags on questions, used to match sponsored offers
 --   * badges need a verified email: a one-time code is emailed before a badge is issued, and one
 --     person holds at most one valid badge per quiz and track
---   * an optional time limit per question (quizzes.config.seconds_per_question; 0 = off)
+--   * a time limit per question (quizzes.config.seconds_per_question, default 90; 0 = off)
 --   * sponsors and sponsor offers: Kenly's marketplace (tenant_id null, moderated by Kenly staff)
 --     and each workspace's own offers (shown only on that workspace's quizzes)
 --   * daily impression and click counts per offer and placement; sponsors never get personal data
@@ -17,7 +17,7 @@ alter table public.questions
   add column topics text[] not null default '{}' check (public.valid_topics(topics));
 create index questions_topics_idx on public.questions using gin (topics);
 
--- Time limit: new quizzes get 90 seconds per question; existing quizzes keep no limit.
+-- Time limit: 90 seconds per question unless the quiz sets another value (0 = off).
 alter table public.quizzes alter column config set default
   '{"beginner":5,"expert":8,"master":10,"pass_mark":80,"min_seconds_per_question":2,"cooldown_minutes":10,"seconds_per_question":90}';
 

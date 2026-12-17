@@ -8,7 +8,7 @@ import { sendEmail } from "../core/email";
 import { edgeCache as cache, gone, notFound, tooMany } from "../core/http";
 import { allow } from "../core/ratelimit";
 import { validationHook } from "../core/validate";
-import { loadCert } from "../modules/skills";
+import { holderHash, loadCert } from "../modules/skills";
 
 export const pub = new Hono<AppEnv>();
 
@@ -41,6 +41,7 @@ pub.get("/quizzes/:tenant/:quiz", async (c) => {
     turnstile_site_key: c.env.TURNSTILE_SITE_KEY ?? null,
     listed: q.directory_status === "listed",
     modules: q.modules,
+    seconds_per_question: cfg.seconds_per_question,
   });
 });
 
@@ -90,7 +91,9 @@ pub.post("/privacy/requests", zValidator("json", PrivacyRequestBody, validationH
   const { email, kind } = c.req.valid("json");
   const addr = email.toLowerCase();
   const sql = c.var.sql;
-  const [known] = await sql`select 1 from leads where email = ${addr} and deleted_at is null limit 1`;
+  const hh = await holderHash(c.env, addr);
+  const [known] = await sql`select 1 from leads where email = ${addr} and deleted_at is null
+    union all select 1 from certificates where holder_hash = ${hh} and status <> 'deleted' limit 1`;
   if (known) {
     const token = randomToken("knr");
     await sql`insert into privacy_requests (email, kind, token_hash) values (${addr}, ${kind}, ${await sha256(token)})`;
@@ -115,14 +118,21 @@ pub.post("/privacy/confirm", zValidator("json", PrivacyConfirmBody, validationHo
   if (!req) throw gone("This link has expired or was already used");
   if (req.kind === "delete") {
     await sql`update leads set deleted_at = now() where email = ${req.email} and deleted_at is null`;
+    // Badges held with this email: blank the name and hide them, as the manage link's delete does.
+    await sql`update certificates set status = 'deleted', display_name = 'Deleted', visibility = 'private'
+      where holder_hash = ${await holderHash(c.env, req.email)} and status <> 'deleted'`;
+    await sql`delete from badge_claims where email = ${req.email}`;
     await sql`insert into audit_log (action, target) values ('privacy.delete', ${req.id})`;
     return c.json({ kind: "delete", done: true });
   }
   const data = await sql`
     select t.name as tenant, l.email, l.name, l.consent_text_version, l.consent_at, l.created_at
     from leads l join tenants t on t.id = l.tenant_id where l.email = ${req.email} and l.deleted_at is null`;
+  const badges = await sql`
+    select verification_code as code, quiz_title, track, display_name, score_pct, visibility, status, issued_at
+    from certificates where holder_hash = ${await holderHash(c.env, req.email)} and status <> 'deleted'`;
   await sql`insert into audit_log (action, target) values ('privacy.export', ${req.id})`;
-  return c.json({ kind: "export", done: true, data: { email: req.email, leads: data } });
+  return c.json({ kind: "export", done: true, data: { email: req.email, leads: data, badges } });
 });
 
 // POST /v1/beacons: client-side events the API cannot see (views, clicks, shares).
