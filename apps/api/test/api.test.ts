@@ -193,6 +193,29 @@ describe("a full attempt", () => {
     const bytes = new Uint8Array(await png.arrayBuffer());
     expect([...bytes.slice(1, 4)].map((b) => String.fromCharCode(b)).join("")).toBe("PNG");
 
+    // With a PNG store (R2 in production), each image is rendered once; a failing renderer falls back to SVG.
+    const stored = new Map<string, Uint8Array>();
+    const realRender = deps.renderPng!;
+    let renders = 0;
+    deps.renderPng = async (s) => (renders++, realRender(s));
+    deps.pngCache = { get: async (k) => stored.get(k) ?? null, put: async (k, p) => void stored.set(k, p) };
+    try {
+      for (let i = 0; i < 2; i++) expect((await req(`/v1/verify/${cert.code}/badge.png`)).headers.get("content-type")).toBe("image/png");
+      expect(renders).toBe(1);
+      expect([...stored.keys()]).toEqual([expect.stringMatching(new RegExp(`^badge/${cert.code}/[0-9a-f]{32}\\.png$`))]);
+      stored.clear();
+      deps.renderPng = async () => {
+        throw new Error("renderer down");
+      };
+      const fallback = await req(`/v1/verify/${cert.code}/badge.png`);
+      expect(fallback.headers.get("content-type")).toContain("image/svg+xml");
+      expect(fallback.headers.get("cache-control")).toContain("s-maxage=300");
+      expect(stored.size).toBe(0);
+    } finally {
+      deps.renderPng = realRender;
+      delete deps.pngCache;
+    }
+
     const manageToken = new URLSearchParams(cert.manage_url.split("#")[1]).get("token")!;
     expect((await req(`/v1/certificates/${cert.code}`, { method: "PATCH", body: { visibility: "private" }, token: "knm_wrong" })).status).toBe(401);
     const patched = await req(`/v1/certificates/${cert.code}`, { method: "PATCH", body: { visibility: "private" }, token: manageToken });

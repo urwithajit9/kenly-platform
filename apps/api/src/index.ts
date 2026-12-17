@@ -17,10 +17,38 @@ async function renderPng(svg: string): Promise<Uint8Array> {
   return new Resvg(svg, { font: { fontBuffers: fonts, defaultFontFamily: "DejaVu Sans", loadSystemFonts: false } }).render().asPng();
 }
 
+/** Renders through the Supabase Edge Function (supabase/functions/badge-png). */
+function remoteRenderer(url: string, key: string) {
+  return async (svg: string): Promise<Uint8Array> => {
+    const res = await fetch(url, {
+      method: "POST",
+      headers: { "content-type": "image/svg+xml", "x-kenly-render-key": key },
+      body: svg,
+      signal: AbortSignal.timeout(15_000),
+    });
+    if (!res.ok) throw new Error(`PNG renderer answered HTTP ${res.status}`);
+    return new Uint8Array(await res.arrayBuffer());
+  };
+}
+
+function imageDeps(env: Bindings): Pick<Deps, "renderPng" | "pngCache"> {
+  const bucket = env.BADGE_IMAGES;
+  return {
+    renderPng: env.PNG_RENDER_URL ? remoteRenderer(env.PNG_RENDER_URL, env.PNG_RENDER_KEY ?? "") : renderPng,
+    pngCache: bucket && {
+      get: async (key) => {
+        const o = await bucket.get(key);
+        return o ? new Uint8Array(await o.arrayBuffer()) : null;
+      },
+      put: async (key, png) => void (await bucket.put(key, png, { httpMetadata: { contentType: "image/png" } })),
+    },
+  };
+}
+
 const pools = new WeakMap<object, Deps>();
 function depsFor(env: Bindings): Deps {
   let d = pools.get(env);
-  if (!d) pools.set(env, (d = { sql: connect(env), fetch: (...a) => fetch(...a), renderPng }));
+  if (!d) pools.set(env, (d = { sql: connect(env), fetch: (...a) => fetch(...a), ...imageDeps(env) }));
   return d;
 }
 
@@ -29,7 +57,7 @@ const app = createApp(depsFor);
 export default {
   fetch: (req: Request, env: Bindings, ctx: ExecutionContext) => app.fetch(req, env, ctx),
   async scheduled(event: ScheduledController, env: Bindings, ctx: ExecutionContext) {
-    const deps = { sql: connect(env), fetch: (...a: Parameters<typeof fetch>) => fetch(...a), renderPng };
+    const deps = { sql: connect(env), fetch: (...a: Parameters<typeof fetch>) => fetch(...a), ...imageDeps(env) };
     ctx.waitUntil(
       runCron(event.cron, env, deps)
         .then((r) => console.log(`cron ${event.cron}`, JSON.stringify(r)))
