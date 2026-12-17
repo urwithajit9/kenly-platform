@@ -9,6 +9,7 @@ import { bearer, conflict, unauthorized } from "../../core/http";
 import type { ProductModule } from "../../core/modules";
 import { pickCta, type CtaRule } from "../../core/scoring";
 import { event, loadSession, requireModule } from "../../core/session";
+import { requireApiKey } from "../../core/auth";
 import { validationHook } from "../../core/validate";
 import { enqueue } from "../../core/webhooks";
 
@@ -64,12 +65,7 @@ leadSessionRoutes.post("/:id/lead", zValidator("json", LeadBody, validationHook)
 /** Mounted at /v1/leads. */
 export const leadExportRoutes = new Hono<AppEnv>();
 leadExportRoutes.get("/", async (c) => {
-  const key = bearer(c);
-  if (!key?.startsWith("knk_")) throw unauthorized("API key required");
-  const [k] = await c.var.sql<{ id: string; tenant_id: string; scopes: string[] }[]>`
-    select id, tenant_id, scopes from api_keys where key_hash = ${await sha256(key)} and revoked_at is null`;
-  if (!k || !k.scopes.includes("leads:read")) throw unauthorized("API key is not valid");
-  await c.var.sql`update api_keys set last_used_at = now() where id = ${k.id}`;
+  const k = { tenant_id: await requireApiKey(c.var.sql, bearer(c), "leads:read") };
   const since = c.req.query("since");
   const sinceDate = since && !Number.isNaN(Date.parse(since)) ? new Date(since) : new Date(0);
   const rows = await c.var.sql<{ email: string; name: string | null; consent_text_version: string; consent_at: Date; created_at: Date }[]>`

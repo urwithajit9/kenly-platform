@@ -17,6 +17,7 @@ const HELP = `Usage: pnpm moderate <command>
   ceiling <tenant> <sessions>          Set a tenant's monthly session ceiling
   offers                               Marketplace sponsors and offers waiting for review
   approve-offer <id> | pause-offer <id> | reject-offer <id>
+  sponsor-leads <offer-id>             Opt-in emails for a marketplace offer (CSV)
   suspend <tenant> | unsuspend <tenant>`;
 
 function ref(s: string | undefined): [string, string] {
@@ -64,6 +65,13 @@ export async function run(sql: postgres.Sql, argv: string[], out: (s: string) =>
       const status = ({ "approve-offer": "active", "pause-offer": "paused", "reject-offer": "rejected" } as const)[cmd];
       await sql`select mod_set_offer_status(${a}, ${status})`;
       return out(`Offer ${a} is now ${status}.`);
+    }
+    case "sponsor-leads": {
+      if (!a) throw new Error("expected an offer id");
+      const rows = await sql<{ email: string; consent_text: string; created_at: Date }[]>`select * from mod_sponsor_leads(${a})`;
+      out("email,created_at,consent_text");
+      for (const r of rows) out(`${r.email},${r.created_at.toISOString()},"${r.consent_text.replace(/"/g, '""')}"`);
+      return;
     }
     case "reports":
       return table(await sql`select * from mod_reports(${Number(a ?? 7)})`);

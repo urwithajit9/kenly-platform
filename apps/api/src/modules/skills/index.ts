@@ -6,6 +6,7 @@ import { Hono } from "hono";
 import type { Sql } from "postgres";
 import type { AppEnv } from "../../env";
 import { newCode, signSnapshot, verifySnapshot } from "../../core/cert";
+import { requireApiKey } from "../../core/auth";
 import { hmac, randomInt, randomToken, safeEqual, sha256 } from "../../core/crypto";
 import { sendEmail } from "../../core/email";
 import { bad, bearer, conflict, edgeCache as cache, forbidden, notFound, tooMany, unauthorized } from "../../core/http";
@@ -180,7 +181,7 @@ export async function verifyView(c: { env: AppEnv["Bindings"] }, cert: CertRow |
   const empty: VerifyResponse = {
     state: "unknown", code, display_name: null, tenant_name: null, product_name: null, quiz_title: null, track: null,
     score_pct: null, total_questions: null, issued_at: null, visibility: null, revoked_reason: null, image_url: null,
-    email_verified: false, sponsored: null,
+    email_verified: false, tenant_slug: null, sponsored: null,
   };
   if (!cert || cert.status === "deleted") return empty;
   if (cert.visibility === "private" && cert.status === "valid") return { ...empty, state: "private", visibility: "private" };
@@ -203,6 +204,7 @@ export async function verifyView(c: { env: AppEnv["Bindings"] }, cert: CertRow |
     revoked_reason: cert.status === "revoked" ? cert.revoked_reason : null,
     image_url: `${c.env.API_ORIGIN}/v1/verify/${code}/badge.png`,
     email_verified: cert.email_verified_at !== null,
+    tenant_slug: null,
     sponsored: null,
   };
 }
@@ -213,6 +215,10 @@ badgeRoutes.get("/verify/:code", async (c) => {
   const cert = await loadCert(c.var.sql, code);
   const view = await verifyView(c, cert, code);
   if (view.state === "altered") console.error(`ALERT signature mismatch for ${code}`);
+  if (cert?.tenant_id && view.state !== "unknown" && view.state !== "private") {
+    const [t] = await c.var.sql<{ slug: string }[]>`select slug from tenants where id = ${cert.tenant_id} and status = 'active'`;
+    view.tenant_slug = t?.slug ?? null;
+  }
   // A sponsored offer, below the record, only on valid badges and only if the quiz allows it there.
   if (view.state === "valid" && cert?.tenant_id && cert.quiz_id) {
     // Match on the topics of the track the badge is for (the attempt's answers may have been pruned).
@@ -323,5 +329,22 @@ badgeRoutes.get("/wall/:tenant", async (c) => {
     tenant_name: t.name,
     badges: page.map((r) => ({ ...r, issued_at: r.issued_at.toISOString() })),
     next_cursor: rows.length > LIMITS.wallPageSize ? page[page.length - 1]!.issued_at.toISOString() : null,
+  });
+});
+
+// GET /v1/badges?since=  export a workspace's badges with an API key (scope badges:read).
+badgeRoutes.get("/badges", async (c) => {
+  const tenantId = await requireApiKey(c.var.sql, bearer(c), "badges:read");
+  const since = c.req.query("since");
+  const sinceDate = since && !Number.isNaN(Date.parse(since)) ? new Date(since) : new Date(0);
+  const rows = await c.var.sql<{ code: string; display_name: string; quiz: string | null; track: string; score_pct: number;
+    visibility: string; status: string; email_verified: boolean; issued_at: Date }[]>`
+    select c.verification_code as code, c.display_name, q.slug as quiz, c.track, c.score_pct, c.visibility, c.status,
+      c.email_verified_at is not null as email_verified, c.issued_at
+    from certificates c left join quizzes q on q.id = c.quiz_id
+    where c.tenant_id = ${tenantId} and c.status <> 'deleted' and c.issued_at >= ${sinceDate}
+    order by c.issued_at limit 5000`;
+  return c.json({
+    items: rows.map((r) => ({ ...r, issued_at: r.issued_at.toISOString(), verify_url: `${c.env.WEB_ORIGIN}/verify/${r.code}` })),
   });
 });

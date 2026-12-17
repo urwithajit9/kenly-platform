@@ -82,6 +82,16 @@ export function buildOpenApi() {
     responses: { 200: json(S.DirectoryResponse) },
   });
   r.registerPath({
+    method: "post", path: "/v1/sessions/{id}/sponsor-lead", summary: "Opt in to hear from a sponsor shown on the result", security: bearer,
+    request: { params: session, body: { content: { "application/json": { schema: S.SponsorLeadBody } } } },
+    responses: { 204: { description: "Stored" }, 403: err("Offer not shown or not collecting"), 409: err("Not completed") },
+  });
+  r.registerPath({
+    method: "get", path: "/v1/badges", summary: "Export badges with an API key (scope badges:read)", security: [{ apiKey: [] }],
+    request: { query: z.object({ since: z.string().optional() }) },
+    responses: { 200: json(S.BadgeExportResponse), 401: err("Bad key") },
+  });
+  r.registerPath({
     method: "get", path: "/v1/wall/{tenant}", summary: "A workspace's public badges, newest first",
     request: { params: z.object({ tenant: z.string() }), query: z.object({ quiz: z.string().optional(), cursor: z.string().optional() }) },
     responses: { 200: json(S.BadgeWallResponse), 404: err("Unknown workspace") },
