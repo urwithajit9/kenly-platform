@@ -265,10 +265,29 @@ badgeRoutes.get("/verify/:file{kn_[a-z2-7]{26}}/:img{badge\\.(png|svg)}", async 
     track: view.track!, score_pct: view.score_pct!, total_questions: view.total_questions!, issued_at: view.issued_at!, code, state: view.state,
   });
   c.header("cache-control", cache(86400));
-  if (c.req.param("img") === "badge.svg" || !c.var.deps.renderPng) {
-    return c.body(svg, 200, { "content-type": "image/svg+xml; charset=utf-8" });
+  const { renderPng, pngCache } = c.var.deps;
+  const asSvg = () => c.body(svg, 200, { "content-type": "image/svg+xml; charset=utf-8" });
+  if (c.req.param("img") === "badge.svg" || !renderPng) return asSvg();
+  // Rendered once per distinct image: the key changes whenever the drawing does (revoked, sponsor).
+  const key = `badge/${code}/${(await sha256(svg)).slice(0, 32)}.png`;
+  let png = pngCache ? await pngCache.get(key).catch(() => null) : null;
+  if (!png) {
+    try {
+      png = await renderPng(svg);
+    } catch (e) {
+      console.error("badge png", code, (e as Error).message);
+      c.header("cache-control", cache(300));
+      return asSvg(); // the badge still shows; PNG is retried in five minutes
+    }
+    if (pngCache) {
+      const stored = pngCache.put(key, png).catch((e) => console.error("badge png store", code, (e as Error).message));
+      try {
+        c.executionCtx.waitUntil(stored);
+      } catch {
+        await stored; // no execution context (Node dev server, tests)
+      }
+    }
   }
-  const png = await c.var.deps.renderPng(svg);
   return c.body(png as Uint8Array<ArrayBuffer>, 200, { "content-type": "image/png" });
 });
 

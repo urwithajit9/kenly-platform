@@ -18,6 +18,9 @@ fallthrough = true
 WEB_ORIGIN = "https://kenly.dev"
 API_ORIGIN = "https://api.kenly.dev"
 SUPABASE_URL = "https://YOUR-PROJECT.supabase.co"
+# Badge PNGs are rendered by the Supabase Edge Function supabase/functions/badge-png (the free Workers
+# plan has too little CPU for it) and stored in R2. Remove this line to render in the Worker instead.
+PNG_RENDER_URL = "https://YOUR-PROJECT.supabase.co/functions/v1/badge-png"
 EMAIL_FROM = "Kenly <no-reply@kenly.dev>"
 SESSIONS_ENABLED = "true"
 
@@ -25,6 +28,10 @@ SESSIONS_ENABLED = "true"
 [[hyperdrive]]
 binding = "HYPERDRIVE"
 id = "REPLACE_WITH_HYPERDRIVE_ID"
+
+[[r2_buckets]]
+binding = "BADGE_IMAGES"
+bucket_name = "kenly-badge-images"
 
 # Workers rate limiting: one shared counter per key, 120 requests per 60 s. Route-level limits are
 # applied in code on top of this coarse limit.
@@ -38,11 +45,12 @@ simple = { limit = 120, period = 60 }
 crons = ["* * * * *", "0 * * * *", "15 3 * * *"]
 
 # Secrets (wrangler secret put ...): BADGE_SIGNING_SECRET, CLIENT_HASH_SECRET, TURNSTILE_SECRET,
-# TURNSTILE_SITE_KEY, RESEND_API_KEY, ALERT_EMAIL, and SUPABASE_JWT_SECRET only for legacy JWT projects.
+# TURNSTILE_SITE_KEY, RESEND_API_KEY, ALERT_EMAIL, PNG_RENDER_KEY, and SUPABASE_JWT_SECRET only for legacy JWT projects.
 
 [env.staging]
 name = "kenly-api-staging"
 routes = [{ pattern = "api.staging.kenly.dev", custom_domain = true }]
-vars = { WEB_ORIGIN = "https://staging.kenly.dev", API_ORIGIN = "https://api.staging.kenly.dev", SUPABASE_URL = "https://YOUR-STAGING-PROJECT.supabase.co", EMAIL_FROM = "Kenly staging <no-reply@kenly.dev>", SESSIONS_ENABLED = "true" }
+vars = { WEB_ORIGIN = "https://staging.kenly.dev", API_ORIGIN = "https://api.staging.kenly.dev", SUPABASE_URL = "https://YOUR-STAGING-PROJECT.supabase.co", PNG_RENDER_URL = "https://YOUR-STAGING-PROJECT.supabase.co/functions/v1/badge-png", EMAIL_FROM = "Kenly staging <no-reply@kenly.dev>", SESSIONS_ENABLED = "true" }
 hyperdrive = [{ binding = "HYPERDRIVE", id = "REPLACE_WITH_STAGING_HYPERDRIVE_ID" }]
+r2_buckets = [{ binding = "BADGE_IMAGES", bucket_name = "kenly-badge-images-staging" }]
 triggers = { crons = ["* * * * *", "0 * * * *", "15 3 * * *"] }

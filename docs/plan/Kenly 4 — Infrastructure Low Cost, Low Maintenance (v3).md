@@ -17,7 +17,8 @@ Fixed cost at launch is about $31 per month. Prices come from vendor pages and p
 | Service | Role | Plan and limits | Cost |
 | --- | --- | --- | --- |
 | Supabase | Postgres, Auth, RLS | Free: 500 MB database, no automatic backups, projects pause after 1 week idle. Pro: 8 GB database, 250 GB egress, daily backups kept 7 days, 100,000 MAU | Free for development; Pro $25/mo for production |
-| Cloudflare Workers | API, server-rendered web app, cron | Free: 100,000 requests/day, 10 ms CPU per call. Paid: from $5/mo, 10 million requests/mo included, then $0.30 per million | $5/mo, since PNG rendering needs more than the free 10 ms CPU |
+| Cloudflare Workers | API, server-rendered web app, cron | Free: 100,000 requests/day, 10 ms CPU per call. Paid: from $5/mo, 10 million requests/mo included, then $0.30 per million | $0 at launch. Badge PNGs are rendered by a Supabase Edge Function and cached in R2 (decision below); move to Paid ($5/mo) if free limits are reached |
+| Supabase Edge Functions | Badge PNG rendering (`badge-png`) | Free: 500,000 calls/month, 2 s CPU per request ([limits](https://supabase.com/docs/guides/functions/limits)) | $0; each badge image is rendered once, then served from R2 |
 | Cloudflare Hyperdrive | Pooled Postgres connections for the Worker | Included in both Workers plans; Free allows 100,000 queries/day, Paid is unlimited ([Hyperdrive pricing](https://developers.cloudflare.com/hyperdrive/platform/pricing/)) | $0 |
 | Cloudflare Pages, DNS, CDN | Widget files on cdn.kenly.dev | Static asset requests are free and unlimited; basic DNS, CDN and WAF on the free plan | $0 |
 | Cloudflare Turnstile and R2 | Bot check, backup storage | Free tiers (confirm R2's free storage allowance) | $0 |
@@ -31,10 +32,18 @@ Fixed cost at launch is about $31 per month. Prices come from vendor pages and p
 | Stage | Fixed cost per month |
 | --- | --- |
 | Build (weeks 0 to 8) | About $1: the domain; Supabase, Workers and Hyperdrive on free tiers |
-| Launch (first outside tenant) | About $31: Supabase Pro $25, Workers Paid $5, domain $1 |
+| Launch (first outside tenant) | About $26: Supabase Pro $25, domain $1. Workers stay on Free while PNGs render on Supabase. |
 | Growth (about 10 tenants) | About $31 to $51: the same, plus Resend Pro $20 if email passes the free caps |
 
 **Sources:** [Supabase pricing](https://supabase.com/pricing), [Supabase docs pricing](https://supabase.com/docs/pricing), [Cloudflare Workers pricing](https://developers.cloudflare.com/workers/platform/pricing/), [Cloudflare Pages Functions pricing](https://developers.cloudflare.com/pages/functions/pricing), [Resend pricing](https://resend.com/pricing).
+
+**Decisions (Dec 18, 2026)**
+
+| Question | Choice | Why |
+|---|---|---|
+| Workers plan at launch | Free | Badge PNGs (resvg) need more than the free 10 ms CPU, so the Supabase Edge Function `badge-png` renders them and R2 keeps each image. Alternatives considered: Workers Paid at $5/mo (simplest, no extra part) and SVG only (no share previews). |
+| Staging | None for now | Production only; staging comes back with `KENLY_ENV=staging` when needed. |
+| Email | Resend free plan, shared with another project | 3 domains, but 100 emails/day and 3,000/month in total. |
 
 ## Environments and deployment
 
@@ -44,7 +53,7 @@ Three environments, all deployed by GitHub Actions; nobody deploys from a laptop
 | --- | --- | --- |
 | Local | Postgres 16 (or `supabase start`), the API on Node (`pnpm --filter @kenly/api dev:node`, which also serves the widget), `bun run dev` for the web app | Seeded with tenant `acme`; the admin runs in demo mode without Supabase settings |
 | Staging | A Supabase project in a separate free organization, staging Workers (api.staging, staging web app), a staging branch of the CDN project | A second project in the paid organization would add compute cost; free projects pause when idle, so staging wakes on the first CI run |
-| Production | Supabase Pro in US East, production Workers, CDN production branch | Deployed only from a tagged release |
+| Production | Supabase in US East (Free until the first outside tenant, then Pro), production Workers, CDN production branch | Deployed on every merge to `main` while there is no staging (Dec 18, 2026); back to tagged releases once staging exists |
 
 | Trigger | What the pipeline does |
 | --- | --- |

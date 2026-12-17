@@ -21,12 +21,23 @@ export interface Bindings {
   /** Kill switch: "false" stops new sessions within seconds. */
   SESSIONS_ENABLED?: string;
   RATE_LIMITER?: { limit(opts: { key: string }): Promise<{ success: boolean }> };
+  /** Badge PNGs are rendered by the Supabase Edge Function at this URL when set (free-plan Workers
+   *  lack the CPU for resvg); otherwise in the Worker. PNG_RENDER_KEY authenticates the call. */
+  PNG_RENDER_URL?: string;
+  PNG_RENDER_KEY?: string;
+  /** R2 bucket holding rendered badge PNGs, so each image is rendered once. */
+  BADGE_IMAGES?: {
+    get(key: string): Promise<{ arrayBuffer(): Promise<ArrayBuffer> } | null>;
+    put(key: string, value: Uint8Array, opts?: { httpMetadata?: { contentType?: string } }): Promise<unknown>;
+  };
 }
 
 export interface Deps {
   sql: Sql;
   fetch: typeof fetch;
   renderPng?: (svg: string) => Promise<Uint8Array>;
+  /** Store for rendered PNGs, keyed by badge code and SVG hash. */
+  pngCache?: { get(key: string): Promise<Uint8Array | null>; put(key: string, png: Uint8Array): Promise<void> };
   sendEmail?: (msg: { to: string; subject: string; text: string }) => Promise<void>;
 }
 
