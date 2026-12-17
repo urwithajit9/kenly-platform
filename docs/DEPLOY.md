@@ -21,8 +21,8 @@ In the Supabase dashboard (**Project Settings**):
 | Variable | Where |
 |---|---|
 | `SUPABASE_URL` | API → Project URL |
-| `SUPABASE_DB_URL` | Database → Connection string → **Direct connection** (port 5432) |
-| `SUPABASE_POOLER_URL` | Database → Connection string → **Session pooler** (port 5432). Hyperdrive connects here. |
+| `SUPABASE_POOLER_URL` | **Connect** (top bar) → **Session pooler** (port 5432). Copy it exactly: the host can be `aws-0-…` or `aws-1-…`. Hyperdrive connects here. |
+| `SUPABASE_DB_URL` | The **same** session pooler string. The direct connection (`db.<ref>.supabase.co`) is IPv6-only on the free plan, and GitHub runners and many home networks have no IPv6. |
 | anon key | API → anon public key (for kenly-web, step 6) |
 | `SUPABASE_JWT_SECRET` | Only for projects on the legacy JWT secret; new projects use JWKS and need nothing. |
 
@@ -46,11 +46,12 @@ For staging, use `api.staging.kenly.dev` and `staging.kenly.dev`.
 cd kenly-platform && git switch main && git pull
 export KENLY_ENV=production
 export SUPABASE_URL=https://<ref>.supabase.co
-export SUPABASE_DB_URL='postgres://postgres:<password>@db.<ref>.supabase.co:5432/postgres' # evnx:allow connection-string-credentials reason=false-positive
-export SUPABASE_POOLER_URL='postgres://postgres.<ref>:<password>@aws-0-us-east-1.pooler.supabase.com:5432/postgres' # evnx:allow connection-string-credentials reason=false-positive
+export SUPABASE_POOLER_URL='postgres://postgres.<ref>:<password>@aws-<n>-us-east-1.pooler.supabase.com:5432/postgres' # evnx:allow connection-string-credentials reason=false-positive
+export SUPABASE_DB_URL="$SUPABASE_POOLER_URL"
 export RESEND_API_KEY=re_...           # strongly recommended
 export ALERT_EMAIL=you@example.com     # signature-mismatch and ceiling alerts
-export KENLY_OWNER_EMAIL=you@example.com   # sign up at kenly.dev first; makes you owner of Kenly's own quizzes
+# KENLY_OWNER_EMAIL: leave unset on the first run (kenly.dev isn't up yet). After you sign up, run
+#   KENLY_DATABASE_URL="$SUPABASE_DB_URL" KENLY_OWNER_EMAIL=you@example.com pnpm seed:kenly
 
 DRY_RUN=1 bash scripts/deploy-setup.sh    # read what it will do
 bash scripts/deploy-setup.sh
@@ -65,7 +66,7 @@ The script, step by step:
 5. Generates `BADGE_SIGNING_SECRET` (`k1:…`) and `CLIENT_HASH_SECRET` once, and sets the optional secrets you exported.
 6. Creates Pages `kenly-cdn` and deploys the widget.
 7. Creates the R2 bucket `kenly-backups` and a read-only role `kenly_backup`.
-8. Seeds Kenly's own quizzes (`kenly/git-essentials`, `kenly/env-and-secrets`).
+8. Seeds Kenly's own 11 quizzes (`kenly/git-essentials`, `kenly/docker`, …).
 9. Prints the GitHub secrets to add (section 5; add them at github.com → Settings → Secrets and variables → Actions). It also writes the backup URL and passphrase to `.deploy-secrets-production`. That file is git-ignored. Save the passphrase in a password manager, then delete the file.
 10. Smoke-tests `/health` and a seed quiz.
 
@@ -78,7 +79,7 @@ Re-running is safe: existing resources and secrets are kept. `ROTATE=1` replaces
 | `CLOUDFLARE_API_TOKEN` | Token with Workers Scripts, Pages, Hyperdrive and R2 edit for the account |
 | `CLOUDFLARE_ACCOUNT_ID` | Cloudflare dashboard sidebar |
 | `SUPABASE_ACCESS_TOKEN` | supabase.com → Account → Access tokens |
-| `SUPABASE_DB_URL` | Direct connection string |
+| `SUPABASE_DB_URL` | Session pooler string (same as in step 4) |
 | `BACKUP_DATABASE_URL`, `BACKUP_PASSPHRASE`, `R2_BUCKET` | From the script |
 | `R2_ENDPOINT` | `https://<account-id>.r2.cloudflarestorage.com` |
 | `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY` | R2 → Manage API tokens → object read/write on the bucket |

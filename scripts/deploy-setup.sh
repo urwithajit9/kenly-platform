@@ -4,8 +4,9 @@
 #
 #   KENLY_ENV=production|staging        (default production)
 #   SUPABASE_URL=https://<ref>.supabase.co
-#   SUPABASE_DB_URL=postgres://postgres:<pw>@db.<ref>.supabase.co:5432/postgres      (direct, for migrations) # evnx:allow connection-string-credentials reason=false-positive
-#   SUPABASE_POOLER_URL=postgres://postgres.<ref>:<pw>@aws-0-us-east-1.pooler.supabase.com:5432/postgres  (for Hyperdrive) # evnx:allow connection-string-credentials reason=false-positive
+#   SUPABASE_POOLER_URL=postgres://postgres.<ref>:<pw>@aws-<n>-us-east-1.pooler.supabase.com:5432/postgres  (session pooler) # evnx:allow connection-string-credentials reason=false-positive
+#   SUPABASE_DB_URL=<same as SUPABASE_POOLER_URL>   (migrations, seeding, CI). The direct host db.<ref>.supabase.co
+#     is IPv6-only on Supabase's free plan, and GitHub runners and many home networks have no IPv6.
 #   Optional: RESEND_API_KEY, ALERT_EMAIL, TURNSTILE_SITE_KEY, TURNSTILE_SECRET, SUPABASE_JWT_SECRET,
 #             GITHUB_REPO=urwithajit9/kenly-platform (sets Actions secrets with gh), KENLY_OWNER_EMAIL
 #
@@ -113,7 +114,9 @@ grant pg_read_all_data to kenly_backup;
 SQL
   echo "  role kenly_backup ready (new password generated)"
 fi
-BACKUP_URL="postgres://kenly_backup:$BACKUP_PW@${SUPABASE_DB_URL#*@}"  # evnx:allow connection-string-credentials reason=false-positive
+# Through the session pooler, a role logs in as <role>.<project ref>, like postgres.<ref>.
+POOL_REST="${SUPABASE_POOLER_URL#*://}"; POOL_USER="${POOL_REST%%:*}"
+BACKUP_URL="postgres://kenly_backup${POOL_USER#postgres}:$BACKUP_PW@${POOL_REST#*@}"  # evnx:allow connection-string-credentials reason=false-positive
 
 say "8. Kenly's own quizzes"
 run env KENLY_DATABASE_URL="$SUPABASE_DB_URL" KENLY_OWNER_EMAIL="${KENLY_OWNER_EMAIL:-}" pnpm seed:kenly
