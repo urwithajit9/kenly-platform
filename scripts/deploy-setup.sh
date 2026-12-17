@@ -4,8 +4,8 @@
 #
 #   KENLY_ENV=production|staging        (default production)
 #   SUPABASE_URL=https://<ref>.supabase.co
-#   SUPABASE_DB_URL=postgres://postgres:<pw>@db.<ref>.supabase.co:5432/postgres      (direct, for migrations)
-#   SUPABASE_POOLER_URL=postgres://postgres.<ref>:<pw>@aws-0-us-east-1.pooler.supabase.com:5432/postgres  (for Hyperdrive)
+#   SUPABASE_DB_URL=postgres://postgres:<pw>@db.<ref>.supabase.co:5432/postgres      (direct, for migrations) # evnx:allow connection-string-credentials reason=placeholder
+#   SUPABASE_POOLER_URL=postgres://postgres.<ref>:<pw>@aws-0-us-east-1.pooler.supabase.com:5432/postgres  (for Hyperdrive) # evnx:allow connection-string-credentials reason=placeholder
 #   Optional: RESEND_API_KEY, ALERT_EMAIL, TURNSTILE_SITE_KEY, TURNSTILE_SECRET, SUPABASE_JWT_SECRET,
 #             GITHUB_REPO=urwithajit9/kenly-platform (sets Actions secrets with gh), KENLY_OWNER_EMAIL
 #
@@ -113,7 +113,7 @@ grant pg_read_all_data to kenly_backup;
 SQL
   echo "  role kenly_backup ready (new password generated)"
 fi
-BACKUP_URL="postgres://kenly_backup:$BACKUP_PW@${SUPABASE_DB_URL#*@}"
+BACKUP_URL="postgres://kenly_backup:$BACKUP_PW@${SUPABASE_DB_URL#*@}"  # evnx:allow connection-string-credentials reason=built-from-generated-password
 
 say "8. Kenly's own quizzes"
 run env KENLY_DATABASE_URL="$SUPABASE_DB_URL" KENLY_OWNER_EMAIL="${KENLY_OWNER_EMAIL:-}" pnpm seed:kenly

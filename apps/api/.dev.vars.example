@@ -1,4 +1,4 @@
-DATABASE_URL=postgres://postgres:postgres@127.0.0.1:54322/postgres
+DATABASE_URL=postgres://postgres@127.0.0.1:54322/postgres
 SUPABASE_JWT_SECRET=super-secret-jwt-token-with-at-least-32-characters-long
 BADGE_SIGNING_SECRET=k1:local-badge-secret
 CLIENT_HASH_SECRET=local-client-secret
