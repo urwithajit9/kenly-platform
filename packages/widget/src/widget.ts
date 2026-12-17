@@ -182,7 +182,7 @@ export class KenlyQuiz extends HTMLElement {
     const q = this.s?.questions[this.i];
     if (!q) {
       return this.paint(
-        `<p class="muted">${esc(m.tenant_name)} · ${esc(m.product_name)}</p><h2 tabindex="-1" data-focus>${esc(m.title)}</h2>` +
+        `<p class="muted">${esc(m.tenant_name === m.product_name ? m.tenant_name : `${m.tenant_name} · ${m.product_name}`)}</p><h2 tabindex="-1" data-focus>${esc(m.title)}</h2>` +
           (m.description ? `<p>${esc(m.description)}</p>` : "") +
           `<p class="muted">Pick a track. Score ${m.pass_mark}% or more to earn a badge.${m.seconds_per_question ? ` Each question has ${m.seconds_per_question} seconds.` : ""}</p>` +
           (m.seconds_per_question

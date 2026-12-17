@@ -33,7 +33,7 @@ export function badgeSvg(b: BadgeData): string {
   return `<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="630" viewBox="0 0 1200 630">
 <rect width="1200" height="630" fill="#090D16"/>
 <rect x="40" y="40" width="1120" height="550" rx="28" fill="#0F172A" stroke="#1E293B" stroke-width="2"/>
-<text x="96" y="130" font-family="sans-serif" font-size="30" fill="#94A3B8">Kenly · ${e(b.tenant_name, 40)}</text>
+<text x="96" y="130" font-family="sans-serif" font-size="30" fill="#94A3B8">${b.tenant_name === "Kenly" ? "Kenly" : `Kenly · ${e(b.tenant_name, 40)}`}</text>
 <text x="96" y="230" font-family="sans-serif" font-size="64" font-weight="700" fill="#F8FAFC">${e(b.display_name, 28)}</text>
 <text x="96" y="300" font-family="sans-serif" font-size="36" fill="#F8FAFC">Passed the ${e(b.track, 10)} track</text>
 <text x="96" y="352" font-family="sans-serif" font-size="32" fill="#818CF8">${e(b.quiz_title, 44)}</text>
