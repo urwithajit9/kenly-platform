@@ -1,7 +1,7 @@
-import { DISPLAY_NAME_RE } from "@devproof/shared";
+import { DISPLAY_NAME_RE } from "@kenly/shared";
 
 // Small, deliberately conservative list. Doubtful names go to review rather than being refused.
-const REVIEW = ["admin", "official", "devproof", "anthropic", "nazi", "hitler", "fuck", "shit", "cunt", "nigg", "fag", "rape", "porn", "sex"];
+const REVIEW = ["admin", "official", "kenly", "anthropic", "nazi", "hitler", "fuck", "shit", "cunt", "nigg", "fag", "rape", "porn", "sex"];
 
 export type NameCheck = { ok: false; reason: string } | { ok: true; name: string; needsReview: boolean };
 

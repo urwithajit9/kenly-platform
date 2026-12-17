@@ -1,12 +1,12 @@
-# DevProof 4 — Infrastructure: Low Cost, Low Maintenance (v3)
+# Kenly 4 — Infrastructure: Low Cost, Low Maintenance (v3)
 
 Dec 17, 2026 · @Ajit-megaproject
 
-DevProof runs on three managed services (Cloudflare, Supabase and Resend) with no servers to patch, targeting under 2 hours of upkeep per month. v3 removes payments and Lovable, fixes the region at US East, and connects the Worker to Postgres through Hyperdrive.
+Kenly runs on three managed services (Cloudflare, Supabase and Resend) with no servers to patch, targeting under 2 hours of upkeep per month. v3 removes payments and Lovable, fixes the region at US East, and connects the Worker to Postgres through Hyperdrive.
 
 ## Topology
 
-Visitors and tenants reach Cloudflare: the web app Worker on devproof.dev, the API Worker on api.devproof.dev, and the widget files on cdn.devproof.dev. The API Worker reaches Supabase Postgres (US East) through Hyperdrive and sends email through Resend. The admin app also talks to Supabase Auth and Postgres directly, under RLS. GitHub Actions is the only way anything changes.
+Visitors and tenants reach Cloudflare: the web app Worker on kenly.dev, the API Worker on api.kenly.dev, and the widget files on cdn.kenly.dev. The API Worker reaches Supabase Postgres (US East) through Hyperdrive and sends email through Resend. The admin app also talks to Supabase Auth and Postgres directly, under RLS. GitHub Actions is the only way anything changes.
 
 
 
@@ -19,12 +19,12 @@ Fixed cost at launch is about $31 per month. Prices come from vendor pages and p
 | Supabase | Postgres, Auth, RLS | Free: 500 MB database, no automatic backups, projects pause after 1 week idle. Pro: 8 GB database, 250 GB egress, daily backups kept 7 days, 100,000 MAU | Free for development; Pro $25/mo for production |
 | Cloudflare Workers | API, server-rendered web app, cron | Free: 100,000 requests/day, 10 ms CPU per call. Paid: from $5/mo, 10 million requests/mo included, then $0.30 per million | $5/mo, since PNG rendering needs more than the free 10 ms CPU |
 | Cloudflare Hyperdrive | Pooled Postgres connections for the Worker | Included in both Workers plans; Free allows 100,000 queries/day, Paid is unlimited ([Hyperdrive pricing](https://developers.cloudflare.com/hyperdrive/platform/pricing/)) | $0 |
-| Cloudflare Pages, DNS, CDN | Widget files on cdn.devproof.dev | Static asset requests are free and unlimited; basic DNS, CDN and WAF on the free plan | $0 |
+| Cloudflare Pages, DNS, CDN | Widget files on cdn.kenly.dev | Static asset requests are free and unlimited; basic DNS, CDN and WAF on the free plan | $0 |
 | Cloudflare Turnstile and R2 | Bot check, backup storage | Free tiers (confirm R2's free storage allowance) | $0 |
 | Resend | Transactional email | Free: 3,000 emails/mo, 100/day. Pro: $20/mo for 50,000 | $0, or $20 if volume passes the free caps |
 | GitHub | Repositories, CI | Free tier for private repos and Actions (confirm included minutes) | $0 |
 | Sentry, uptime monitor | Errors, uptime | Free tiers (confirm limits) | $0 |
-| Domain | devproof.dev | Registrar price, estimated | About $1/mo |
+| Domain | kenly.dev | Registrar price, estimated | About $1/mo |
 
 **Fixed cost by stage**
 
@@ -42,14 +42,14 @@ Three environments, all deployed by GitHub Actions; nobody deploys from a laptop
 
 | Environment | Where it runs | Notes |
 | --- | --- | --- |
-| Local | Postgres 16 (or `supabase start`), the API on Node (`pnpm --filter @devproof/api dev:node`, which also serves the widget), `bun run dev` for the web app | Seeded with tenant `acme`; the admin runs in demo mode without Supabase settings |
+| Local | Postgres 16 (or `supabase start`), the API on Node (`pnpm --filter @kenly/api dev:node`, which also serves the widget), `bun run dev` for the web app | Seeded with tenant `acme`; the admin runs in demo mode without Supabase settings |
 | Staging | A Supabase project in a separate free organization, staging Workers (api.staging, staging web app), a staging branch of the CDN project | A second project in the paid organization would add compute cost; free projects pause when idle, so staging wakes on the first CI run |
 | Production | Supabase Pro in US East, production Workers, CDN production branch | Deployed only from a tagged release |
 
 | Trigger | What the pipeline does |
 | --- | --- |
 | Pull request | Typecheck, pgTAP RLS tests and API integration tests on a Postgres service container, unit and widget tests, widget size check, OpenAPI diff, dependency audit |
-| Merge to main | Apply migrations to staging, deploy the staging Worker and widget, smoke test, open the API-client pull request in devproof-web |
+| Merge to main | Apply migrations to staging, deploy the staging Worker and widget, smoke test, open the API-client pull request in kenly-web |
 | Tag `v*` | After manual approval on the `production` environment: apply migrations, deploy the Worker, publish the versioned widget file, run a smoke test |
 | Weekly schedule | Database backup job (see backups) |
 
@@ -61,13 +61,13 @@ DNS lives in Cloudflare so the CDN, Worker routes and Turnstile need no extra se
 
 | Hostname | Served by | Cache rule |
 | --- | --- | --- |
-| devproof.dev | Web app Worker (server-rendered) | Hashed assets immutable; pages rendered per request |
-| api.devproof.dev | Worker | Per route: quiz metadata 5 min, verify 1 hour, directory 15 min, sessions never |
-| cdn.devproof.dev | Pages project `devproof-cdn` for widget files | `/v1/widget.<hash>.js` immutable for a year; `widget.js` loader 5 minutes; CORS open for scripts |
+| kenly.dev | Web app Worker (server-rendered) | Hashed assets immutable; pages rendered per request |
+| api.kenly.dev | Worker | Per route: quiz metadata 5 min, verify 1 hour, directory 15 min, sessions never |
+| cdn.kenly.dev | Pages project `kenly-cdn` for widget files | `/v1/widget.<hash>.js` immutable for a year; `widget.js` loader 5 minutes; CORS open for scripts |
 | Email records | SPF, DKIM and DMARC for the sending domain | Set once when Resend is verified |
 
 - **Purging.** Publishing a quiz, revoking a badge or changing badge visibility deletes the affected cache entries from the Worker.
-- **Security headers** added by the Worker on devproof.dev: HSTS, `X-Content-Type-Options: nosniff`, `Referrer-Policy: strict-origin-when-cross-origin`, and a CSP allowing only the app's own scripts, `challenges.cloudflare.com` for Turnstile, and connections to `api.devproof.dev` and the Supabase project.
+- **Security headers** added by the Worker on kenly.dev: HSTS, `X-Content-Type-Options: nosniff`, `Referrer-Policy: strict-origin-when-cross-origin`, and a CSP allowing only the app's own scripts, `challenges.cloudflare.com` for Turnstile, and connections to `api.kenly.dev` and the Supabase project.
 - **Framing.** `frame-ancestors 'none'` everywhere except `/embed/*`, which any site may frame.
 - **Turnstile and rate limits** protect session start; limits live in the Worker (document 2).
 
@@ -82,7 +82,7 @@ DNS lives in Cloudflare so the CDN, Worker routes and Turnstile need no extra se
 | Database connection string | The Hyperdrive config (not readable from code) | On suspicion, or yearly |
 | Legacy Supabase JWT secret (only for projects without signing keys) | Worker secret | With the Supabase project |
 | Supabase URL and anon key | Public, in the web app's build settings | Not secret; safe because of RLS |
-| CI tokens: scoped Cloudflare token, Supabase access token and database URL, read-only backup database role, R2 keys, backup passphrase, a token for opening pull requests in devproof-web | GitHub Actions secrets | Yearly |
+| CI tokens: scoped Cloudflare token, Supabase access token and database URL, read-only backup database role, R2 keys, backup passphrase, a token for opening pull requests in kenly-web | GitHub Actions secrets | Yearly |
 
 - **No secrets in the web repository.** GitHub secret scanning and push protection are on in both repositories.
 - **Accounts.** Two-factor on every vendor account, a hardware key for Cloudflare, GitHub and Supabase owners, and a shared password manager.

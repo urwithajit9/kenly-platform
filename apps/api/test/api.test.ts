@@ -15,7 +15,7 @@ import { signPayload } from "../src/lib/webhooks";
 
 const require = createRequire(import.meta.url);
 const ADMIN = process.env.TEST_PG_ADMIN_URL ?? "postgres://postgres@127.0.0.1:54322/postgres";
-const DB = "devproof_api_test";
+const DB = "kenly_api_test";
 const url = ADMIN.replace(/\/postgres$/, `/${DB}`);
 
 const env: Bindings = {
@@ -139,7 +139,7 @@ describe("a full attempt", () => {
     expect(s.total).toBe(8);
     expect(new Set(s.questions.map((q) => q.id)).size).toBe(8);
     expect(JSON.stringify(s)).not.toMatch(/correct_index|correct_option|"correct"/);
-    expect(s.token).toMatch(/^dps_/);
+    expect(s.token).toMatch(/^kns_/);
   });
 
   it("scores, issues a badge, verifies it and lets the holder manage it", async () => {
@@ -170,7 +170,7 @@ describe("a full attempt", () => {
     const claim = await req(`/v1/sessions/${s.session_id}/certificate`, { body: { display_name: "Ada  Lovelace" }, token: s.token });
     expect(claim.status).toBe(201);
     const cert = (await claim.json()) as { code: string; manage_url: string };
-    expect(cert.code).toMatch(/^dp_[a-z2-7]{26}$/);
+    expect(cert.code).toMatch(/^kn_[a-z2-7]{26}$/);
     expect((await req(`/v1/sessions/${s.session_id}/certificate`, { body: { display_name: "Ada" }, token: s.token })).status).toBe(409);
 
     const v = (await (await req(`/v1/verify/${cert.code}`)).json()) as Record<string, unknown>;
@@ -185,7 +185,7 @@ describe("a full attempt", () => {
     expect([...bytes.slice(1, 4)].map((b) => String.fromCharCode(b)).join("")).toBe("PNG");
 
     const manageToken = new URLSearchParams(cert.manage_url.split("#")[1]).get("token")!;
-    expect((await req(`/v1/certificates/${cert.code}`, { method: "PATCH", body: { visibility: "private" }, token: "dpm_wrong" })).status).toBe(401);
+    expect((await req(`/v1/certificates/${cert.code}`, { method: "PATCH", body: { visibility: "private" }, token: "knm_wrong" })).status).toBe(401);
     const patched = await req(`/v1/certificates/${cert.code}`, { method: "PATCH", body: { visibility: "private" }, token: manageToken });
     expect(patched.status).toBe(200);
     expect(((await (await req(`/v1/verify/${cert.code}`)).json()) as { state: string }).state).toBe("private");
@@ -217,7 +217,7 @@ describe("a full attempt", () => {
 
   it("rejects bad tokens, unknown positions and expired sessions", async () => {
     const s = await start("Beginner");
-    expect((await req(`/v1/sessions/${s.session_id}/answers`, { body: { position: 0, chosen: 0 }, token: "dps_nope" })).status).toBe(401);
+    expect((await req(`/v1/sessions/${s.session_id}/answers`, { body: { position: 0, chosen: 0 }, token: "kns_nope" })).status).toBe(401);
     expect((await req(`/v1/sessions/${s.session_id}/answers`, { body: { position: 9, chosen: 0 }, token: s.token })).status).toBe(400);
     expect((await req(`/v1/sessions/${s.session_id}/answers`, { body: { position: 0, chosen: 9 }, token: s.token })).status).toBe(400);
     await sql`update sessions set expires_at = now() - interval '1 minute' where id = ${s.session_id}`;
@@ -294,13 +294,13 @@ describe("privacy requests", () => {
     expect((await req("/v1/privacy/requests", { body: { email: "unknown@example.com", kind: "export" } })).status).toBe(202);
     expect(emails.length).toBe(0);
     await req("/v1/privacy/requests", { body: { email: "dev@example.com", kind: "export" } });
-    const token = emails.at(-1)!.text.match(/token=(dpr_[\w-]+)/)![1]!;
+    const token = emails.at(-1)!.text.match(/token=(knr_[\w-]+)/)![1]!;
     const exp = (await (await req("/v1/privacy/confirm", { body: { token } })).json()) as { data: { leads: unknown[] } };
     expect(exp.data.leads).toHaveLength(1);
     expect((await req("/v1/privacy/confirm", { body: { token } })).status).toBe(410);
 
     await req("/v1/privacy/requests", { body: { email: "dev@example.com", kind: "delete" } });
-    const del = emails.at(-1)!.text.match(/token=(dpr_[\w-]+)/)![1]!;
+    const del = emails.at(-1)!.text.match(/token=(knr_[\w-]+)/)![1]!;
     expect((await req("/v1/privacy/confirm", { body: { token: del } })).status).toBe(200);
     const [l] = await sql`select deleted_at from leads where email = 'dev@example.com'`;
     expect(l!.deleted_at).not.toBeNull();
@@ -330,10 +330,10 @@ describe("admin, API keys, webhooks and jobs", () => {
     await req(`/v1/sessions/${s.session_id}/complete`, { body: {}, token: s.token });
     await req(`/v1/sessions/${s.session_id}/lead`, { body: { email: "second@example.com", name: "Grace", consent: true }, token: s.token });
     const created = (await (await req("/v1/admin/api-keys", { body: { tenant_id: TENANT_ID, name: "CRM" }, token: jwt })).json()) as { key: string };
-    expect(created.key).toMatch(/^dpk_/);
+    expect(created.key).toMatch(/^knk_/);
     const leads = (await (await req("/v1/leads", { token: created.key })).json()) as { items: { email: string }[] };
     expect(leads.items.map((i) => i.email)).toEqual(["second@example.com"]);
-    expect((await req("/v1/leads", { token: "dpk_wrong" })).status).toBe(401);
+    expect((await req("/v1/leads", { token: "knk_wrong" })).status).toBe(401);
   });
 
   it("verifies a domain from a DNS TXT record", async () => {
@@ -362,7 +362,7 @@ describe("admin, API keys, webhooks and jobs", () => {
     fakeFetch = async () => new Response("ok");
     expect(await runCron("* * * * *", env, deps)).toEqual({ sent: 1, failed: 0 });
     const call = outbound.find((o) => o.url.includes("hooks.example.com"))!;
-    const sig = (call.init!.headers as Record<string, string>)["DevProof-Signature"]!;
+    const sig = (call.init!.headers as Record<string, string>)["Kenly-Signature"]!;
     const ts = Number(sig.match(/t=(\d+)/)![1]);
     expect(sig).toBe(await signPayload("whsec", call.init!.body as string, ts));
     expect(JSON.parse(call.init!.body as string)).toMatchObject({ type: "lead.created", data: { email: "third@example.com" } });

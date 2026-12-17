@@ -1,6 +1,6 @@
-// <devproof-quiz>: the embeddable quiz runner. Vanilla TypeScript, Shadow DOM, no framework,
+// <kenly-quiz>: the embeddable quiz runner. Vanilla TypeScript, Shadow DOM, no framework,
 // no cookies; the session token lives only in memory. Budget: 12 KB gzipped (see size.mjs).
-import type { AnswerResponse, CompleteResponse, QuizMeta, StartSessionResponse, Track } from "@devproof/shared";
+import type { AnswerResponse, CompleteResponse, QuizMeta, StartSessionResponse, Track } from "@kenly/shared";
 import { CSS } from "./styles";
 
 type Q = StartSessionResponse["questions"][number];
@@ -13,7 +13,7 @@ declare global {
   }
 }
 
-export class DevProofQuiz extends HTMLElement {
+export class KenlyQuiz extends HTMLElement {
   static observedAttributes = ["theme", "accent"];
   private root: ShadowRoot;
   private meta?: QuizMeta;
@@ -41,10 +41,10 @@ export class DevProofQuiz extends HTMLElement {
   }
 
   private get apiBase() {
-    return (this.getAttribute("api") ?? "https://api.devproof.dev").replace(/\/$/, "");
+    return (this.getAttribute("api") ?? "https://api.kenly.dev").replace(/\/$/, "");
   }
   private get webBase() {
-    return (this.getAttribute("web") ?? "https://devproof.dev").replace(/\/$/, "");
+    return (this.getAttribute("web") ?? "https://kenly.dev").replace(/\/$/, "");
   }
   private get quizRef() {
     return this.getAttribute("quiz") ?? "";
@@ -68,12 +68,12 @@ export class DevProofQuiz extends HTMLElement {
     const t = this.getAttribute("theme") ?? "auto";
     this.setAttribute("data-theme", t);
     const accent = this.getAttribute("accent") ?? this.meta?.brand_color;
-    if (accent && /^#[0-9a-f]{6}$/i.test(accent)) this.style.setProperty("--dp-accent", accent);
+    if (accent && /^#[0-9a-f]{6}$/i.test(accent)) this.style.setProperty("--kn-accent", accent);
   }
 
   private emit(name: string, detail: unknown = {}) {
     // The /embed page forwards a filtered copy of these events to its parent frame.
-    this.dispatchEvent(new CustomEvent(`devproof:${name}`, { detail, bubbles: true, composed: true }));
+    this.dispatchEvent(new CustomEvent(`kenly:${name}`, { detail, bubbles: true, composed: true }));
   }
 
   private async call<T>(path: string, body?: unknown): Promise<T> {
@@ -105,7 +105,7 @@ export class DevProofQuiz extends HTMLElement {
       this.beacon("quiz_view");
       this.render();
     } catch {
-      this.paint(`<p>The quiz could not load here. <a href="${esc(this.hostedUrl)}" target="_blank" rel="noopener">Open it on DevProof</a>.</p>`);
+      this.paint(`<p>The quiz could not load here. <a href="${esc(this.hostedUrl)}" target="_blank" rel="noopener">Open it on Kenly</a>.</p>`);
     }
   }
 
@@ -153,7 +153,7 @@ export class DevProofQuiz extends HTMLElement {
           (m.description ? `<p>${esc(m.description)}</p>` : "") +
           `<p class="muted">Pick a track. Score ${m.pass_mark}% or more to earn a badge.</p><div class="tracks">` +
           m.tracks.map((t) => `<button class="btn opt" data-a="start" data-t="${t.track}" ${this.busy ? "disabled" : ""}><b>${t.track}</b><span>${t.questions} questions</span></button>`).join("") +
-          `</div><p class="err" role="alert"></p><p class="tiny">Scored on the DevProof server. No cookies.</p>`,
+          `</div><p class="err" role="alert"></p><p class="tiny">Scored on the Kenly server. No cookies.</p>`,
       );
     }
     this.paint(this.questionHtml(q));
@@ -316,4 +316,4 @@ export class DevProofQuiz extends HTMLElement {
   }
 }
 
-if (!customElements.get("devproof-quiz")) customElements.define("devproof-quiz", DevProofQuiz);
+if (!customElements.get("kenly-quiz")) customElements.define("kenly-quiz", KenlyQuiz);

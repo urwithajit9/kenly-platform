@@ -1,4 +1,4 @@
--- Moderation for DevProof staff. These functions are for the service role and the database
+-- Moderation for Kenly staff. These functions are for the service role and the database
 -- owner only (scripts/moderate.ts); tenant members cannot call them.
 
 create or replace function public.mod_pending_listings()

@@ -11,7 +11,7 @@ begin
     where m.tenant_id = p_tenant order by m.created_at;
 end $$;
 
--- Owners add people who have signed in to DevProof at least once.
+-- Owners add people who have signed in to Kenly at least once.
 create or replace function public.add_member_by_email(p_tenant uuid, p_email text, p_role text) returns void
 language plpgsql security definer set search_path = public as $$
 declare v_user uuid;
@@ -20,7 +20,7 @@ begin
   if p_role not in ('admin','viewer') then raise exception 'role must be admin or viewer' using errcode = 'P0001'; end if;
   select id into v_user from auth.users where lower(email) = lower(p_email);
   if v_user is null then
-    raise exception 'No DevProof account uses that email yet. Ask them to sign in once, then add them.' using errcode = 'P0001';
+    raise exception 'No Kenly account uses that email yet. Ask them to sign in once, then add them.' using errcode = 'P0001';
   end if;
   insert into public.tenant_members (tenant_id, user_id, role) values (p_tenant, v_user, p_role)
     on conflict (tenant_id, user_id) do update set role = excluded.role;

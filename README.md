@@ -1,12 +1,12 @@
-# devproof-platform
+# kenly-platform
 
-Hand-written backend for DevProof: database, public API, embeddable widget and contracts.
+Hand-written backend for Kenly: database, public API, embeddable widget and contracts.
 
 ```text
 apps/api/            Hono API on Cloudflare Workers (Hyperdrive → Supabase Postgres)
 packages/shared/     zod schemas, OpenAPI generation, limits, question upload parser
-packages/widget/     <devproof-quiz> web component (≤ 12 KB gzip, currently ~6 KB)
-packages/react/      @devproof/react wrapper
+packages/widget/     <kenly-quiz> web component (≤ 12 KB gzip, currently ~6 KB)
+packages/react/      @kenly/react wrapper
 supabase/            migrations, seed, pgTAP tests
 scripts/             db-test.sh, validate-questions.ts, backup.sh
 .github/workflows/   ci.yml, deploy.yml, backup.yml
@@ -22,7 +22,7 @@ PGHOST=127.0.0.1 PGPORT=54322 PGUSER=postgres pnpm db:test   # migrations + seed
 pnpm test          # unit, API integration (uses the same Postgres), widget
 pnpm size          # widget budget
 pnpm openapi       # regenerate packages/shared/openapi.json
-cp apps/api/.dev.vars.example apps/api/.dev.vars && pnpm --filter @devproof/api dev
+cp apps/api/.dev.vars.example apps/api/.dev.vars && pnpm --filter @kenly/api dev
 ```
 
 The seed creates tenant `acme` with the published quiz `acme/env-mastery` (69 questions, enough for
@@ -42,9 +42,9 @@ pnpm moderate help
 
 1. Create the Supabase projects (production on Pro in US East, staging on free), enable email
    magic link and GitHub sign-in, and run `supabase db push`.
-2. `wrangler hyperdrive create devproof --connection-string=<pooled Supabase URL>`; put the id in
+2. `wrangler hyperdrive create kenly --connection-string=<pooled Supabase URL>`; put the id in
    `apps/api/wrangler.toml`.
 3. `wrangler secret put` for BADGE_SIGNING_SECRET (`k1:<random>`), CLIENT_HASH_SECRET,
    TURNSTILE_SECRET, TURNSTILE_SITE_KEY, RESEND_API_KEY, ALERT_EMAIL.
-4. Cloudflare Pages projects: `devproof-cdn` (widget, cdn.devproof.dev) and the web app.
+4. Cloudflare Pages projects: `kenly-cdn` (widget, cdn.kenly.dev) and the web app.
 5. GitHub secrets listed in the workflows, and a `production` environment with required reviewers.

@@ -1,5 +1,5 @@
 {
-  "name": "devproof-platform",
+  "name": "kenly-platform",
   "private": true,
   "packageManager": "pnpm@10.28.0",
   "engines": {
@@ -9,9 +9,9 @@
     "build": "pnpm -r build",
     "typecheck": "pnpm -r typecheck",
     "test": "pnpm -r test",
-    "openapi": "pnpm --filter @devproof/shared openapi",
+    "openapi": "pnpm --filter @kenly/shared openapi",
     "db:test": "scripts/db-test.sh",
-    "size": "pnpm --filter @devproof/widget size",
+    "size": "pnpm --filter @kenly/widget size",
     "validate-questions": "tsx scripts/validate-questions.ts",
     "moderate": "tsx scripts/moderate.ts"
   },

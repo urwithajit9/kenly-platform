@@ -1,5 +1,5 @@
 // Pure scoring: no I/O, so it is unit-tested in isolation.
-import type { Band, Cta, QuizConfig, Track } from "@devproof/shared";
+import type { Band, Cta, QuizConfig, Track } from "@kenly/shared";
 import { randomInt } from "./crypto";
 
 export type Rng = (max: number) => number;

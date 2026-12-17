@@ -1,7 +1,7 @@
 // Admin actions that need server-side secrets or outbound requests. Everything else in the
 // admin app goes straight to Supabase under RLS.
 import { zValidator } from "@hono/zod-validator";
-import { ApiKeyCreateBody } from "@devproof/shared";
+import { ApiKeyCreateBody } from "@kenly/shared";
 import { Hono } from "hono";
 import type { Context } from "hono";
 import type { AppEnv } from "../env";
@@ -23,9 +23,9 @@ async function requireRole(c: Context<AppEnv>, tenantId: string, roles: string[]
   if (!m) throw forbidden("You do not have access to this workspace");
 }
 
-/** Look for the token in a DNS TXT record (apex or _devproof.<domain>) or a meta tag on the home page. */
+/** Look for the token in a DNS TXT record (apex or _kenly.<domain>) or a meta tag on the home page. */
 export async function checkDomain(f: typeof fetch, domain: string, token: string): Promise<"dns" | "meta" | null> {
-  for (const name of [`_devproof.${domain}`, domain]) {
+  for (const name of [`_kenly.${domain}`, domain]) {
     try {
       const res = await f(`https://cloudflare-dns.com/dns-query?name=${encodeURIComponent(name)}&type=TXT`, {
         headers: { accept: "application/dns-json" },
@@ -39,8 +39,8 @@ export async function checkDomain(f: typeof fetch, domain: string, token: string
   try {
     const res = await f(`https://${domain}/`, { redirect: "follow", signal: AbortSignal.timeout(8000) });
     const html = (await res.text()).slice(0, 200_000);
-    const meta = html.match(/<meta[^>]+name=["']devproof-verification["'][^>]*>/i)?.[0];
-    if (meta && meta.includes(token.replace("devproof-verify=", ""))) return "meta";
+    const meta = html.match(/<meta[^>]+name=["']kenly-verification["'][^>]*>/i)?.[0];
+    if (meta && meta.includes(token.replace("kenly-verify=", ""))) return "meta";
   } catch { /* unreachable site */ }
   return null;
 }
@@ -63,7 +63,7 @@ admin.post("/products/:id/verify-domain", async (c) => {
 admin.post("/api-keys", zValidator("json", ApiKeyCreateBody, validationHook), async (c) => {
   const { tenant_id, name } = c.req.valid("json");
   await requireRole(c, tenant_id, ["owner", "admin"]);
-  const key = randomToken("dpk");
+  const key = randomToken("knk");
   const prefix = key.slice(0, 12);
   const [row] = await c.var.sql<{ id: string }[]>`
     insert into api_keys (tenant_id, name, key_prefix, key_hash) values (${tenant_id}, ${name}, ${prefix}, ${await sha256(key)}) returning id`;
@@ -84,7 +84,7 @@ admin.post("/webhooks/:id/test", async (c) => {
 export const apiKeyLeads = new Hono<AppEnv>();
 apiKeyLeads.get("/", async (c) => {
   const key = bearer(c);
-  if (!key?.startsWith("dpk_")) throw unauthorized("API key required");
+  if (!key?.startsWith("knk_")) throw unauthorized("API key required");
   const [k] = await c.var.sql<{ id: string; tenant_id: string; scopes: string[] }[]>`
     select id, tenant_id, scopes from api_keys where key_hash = ${await sha256(key)} and revoked_at is null`;
   if (!k || !k.scopes.includes("leads:read")) throw unauthorized("API key is not valid");

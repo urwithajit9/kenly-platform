@@ -1,4 +1,4 @@
--- DevProof schema (v3). Every tenant-owned table carries tenant_id; child tables use
+-- Kenly schema (v3). Every tenant-owned table carries tenant_id; child tables use
 -- composite foreign keys on (id, tenant_id) so rows cannot point across tenants.
 -- gen_random_uuid() is built in, so no uuid-ossp.
 
@@ -33,7 +33,7 @@ create table public.products (
   name text not null check (char_length(name) between 1 and 120),
   target_url text not null check (target_url ~ '^https?://'),
   domain text not null check (domain ~ '^[a-z0-9.-]+\.[a-z]{2,}$'),
-  domain_token text not null default 'devproof-verify=' || encode(extensions.gen_random_bytes(16), 'hex'),
+  domain_token text not null default 'kenly-verify=' || encode(extensions.gen_random_bytes(16), 'hex'),
   domain_verified_at timestamptz,
   brand_color text not null default '#4F46E5' check (brand_color ~ '^#[0-9A-Fa-f]{6}$'),
   logo_url text check (logo_url is null or logo_url ~ '^https://'),
@@ -157,7 +157,7 @@ create table public.leads (
 
 create table public.certificates (
   id uuid primary key default gen_random_uuid(),
-  verification_code text not null unique check (verification_code ~ '^dp_[a-z2-7]{26}$'),
+  verification_code text not null unique check (verification_code ~ '^kn_[a-z2-7]{26}$'),
   tenant_id uuid references public.tenants(id) on delete set null,
   quiz_id uuid references public.quizzes(id) on delete set null,
   session_id uuid unique references public.sessions(id) on delete set null,

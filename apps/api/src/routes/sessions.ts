@@ -9,7 +9,7 @@ import {
   type CompleteResponse,
   type QuizConfig,
   type Track,
-} from "@devproof/shared";
+} from "@kenly/shared";
 import { Hono } from "hono";
 import type { Sql } from "postgres";
 import type { AppEnv } from "../env";
@@ -101,7 +101,7 @@ sessions.post("/", zValidator("json", StartSessionBody, validationHook), async (
   if (!quiz) throw notFound("Quiz not found");
   const config = { ...DEFAULT_QUIZ_CONFIG, ...quiz.config };
 
-  // Embeds must start from an allowed origin; devproof.dev's own hosted pages are exempt.
+  // Embeds must start from an allowed origin; kenly.dev's own hosted pages are exempt.
   const origin = c.req.header("origin");
   if (origin && normaliseOrigin(origin) !== normaliseOrigin(env.WEB_ORIGIN)) {
     const allowed = quiz.allowed_origins.map(normaliseOrigin);
@@ -129,7 +129,7 @@ sessions.post("/", zValidator("json", StartSessionBody, validationHook), async (
 
   const served = draw(pool, size);
   const orders = served.map((q) => optionOrder(q.options.length));
-  const token = randomToken("dps");
+  const token = randomToken("kns");
   const [row] = await sql<{ id: string; expires_at: Date }[]>`
     insert into sessions (tenant_id, quiz_id, track, token_hash, question_ids, option_orders, client_hash, origin_host, utm, total_questions, flags)
     values (${quiz.tenant_id}, ${quiz.id}, ${body.track}, ${await sha256(token)}, ${served.map((q) => q.id)}::uuid[],
@@ -299,7 +299,7 @@ sessions.post("/:id/certificate", zValidator("json", CertificateClaimBody, valid
     total_questions: s.total_questions,
     issued_at: issuedAt.toISOString(),
   };
-  const manageToken = randomToken("dpm");
+  const manageToken = randomToken("knm");
   const inserted = await sql`
     insert into certificates (verification_code, tenant_id, quiz_id, session_id, tenant_name, product_name, quiz_title, track,
       display_name, name_status, score_pct, correct_count, total_questions, pool_size, signature, manage_token_hash, issued_at)

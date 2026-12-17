@@ -1,7 +1,7 @@
 {
-  "name": "@devproof/react",
+  "name": "@kenly/react",
   "version": "1.0.0",
-  "description": "React wrapper for the DevProof <devproof-quiz> element",
+  "description": "React wrapper for the Kenly <kenly-quiz> element",
   "type": "module",
   "main": "src/index.tsx",
   "peerDependencies": { "react": ">=18" },

@@ -1,4 +1,4 @@
-import { LIMITS } from "@devproof/shared";
+import { LIMITS } from "@kenly/shared";
 import type { Bindings, Deps } from "../env";
 import { sendEmail } from "../lib/email";
 import { processDue } from "../lib/webhooks";
@@ -23,8 +23,8 @@ export async function ceilingWarnings(env: Bindings, deps: Deps) {
     if (already) continue;
     await sendEmail(env, deps, {
       to: r.email,
-      subject: level === "reached" ? `${r.name} reached its monthly DevProof limit` : `${r.name} is close to its monthly DevProof limit`,
-      text: `${r.name} has started ${r.used} of ${r.ceiling} quiz sessions this month. DevProof is free; the limit only protects the service from abuse. Reply to this email if your traffic is genuine and we will raise it.`,
+      subject: level === "reached" ? `${r.name} reached its monthly Kenly limit` : `${r.name} is close to its monthly Kenly limit`,
+      text: `${r.name} has started ${r.used} of ${r.ceiling} quiz sessions this month. Kenly is free; the limit only protects the service from abuse. Reply to this email if your traffic is genuine and we will raise it.`,
     });
     await sql`insert into audit_log (tenant_id, action, target) values (${r.id}, 'ceiling.warn', ${target})`;
     sent++;

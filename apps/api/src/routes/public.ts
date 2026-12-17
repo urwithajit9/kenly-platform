@@ -1,5 +1,5 @@
 import { zValidator } from "@hono/zod-validator";
-import { BeaconBody, CertificatePatchBody, DEFAULT_QUIZ_CONFIG, LIMITS, PrivacyConfirmBody, PrivacyRequestBody, ReportBody, type QuizConfig, type VerifyResponse } from "@devproof/shared";
+import { BeaconBody, CertificatePatchBody, DEFAULT_QUIZ_CONFIG, LIMITS, PrivacyConfirmBody, PrivacyRequestBody, ReportBody, type QuizConfig, type VerifyResponse } from "@kenly/shared";
 import { Hono } from "hono";
 import type { Sql } from "postgres";
 import type { AppEnv } from "../env";
@@ -93,7 +93,7 @@ type CertRow = {
 };
 
 async function loadCert(sql: Sql, code: string): Promise<CertRow | null> {
-  if (!/^dp_[a-z2-7]{26}$/.test(code)) return null;
+  if (!/^kn_[a-z2-7]{26}$/.test(code)) return null;
   const [row] = await sql<CertRow[]>`select * from certificates where verification_code = ${code}`;
   return row ?? null;
 }
@@ -144,7 +144,7 @@ pub.get("/verify/:code", async (c) => {
 });
 
 // GET /v1/verify/:code/badge.png (or .svg)
-pub.get("/verify/:file{dp_[a-z2-7]{26}}/:img{badge\\.(png|svg)}", async (c) => {
+pub.get("/verify/:file{kn_[a-z2-7]{26}}/:img{badge\\.(png|svg)}", async (c) => {
   const code = c.req.param("file");
   const cert = await loadCert(c.var.sql, code);
   const view = await verifyView(c, cert, code);
@@ -203,13 +203,13 @@ pub.post("/privacy/requests", zValidator("json", PrivacyRequestBody, validationH
   const sql = c.var.sql;
   const [known] = await sql`select 1 from leads where email = ${addr} and deleted_at is null limit 1`;
   if (known) {
-    const token = randomToken("dpr");
+    const token = randomToken("knr");
     await sql`insert into privacy_requests (email, kind, token_hash) values (${addr}, ${kind}, ${await sha256(token)})`;
     const link = `${c.env.WEB_ORIGIN}/privacy/confirm#token=${token}`;
     await sendEmail(c.env, c.var.deps, {
       to: addr,
-      subject: kind === "delete" ? "Confirm deleting your DevProof data" : "Confirm exporting your DevProof data",
-      text: `Someone asked to ${kind} the data DevProof holds for ${addr}. If that was you, open this link within 24 hours:\n\n${link}\n\nIf it was not you, ignore this email.`,
+      subject: kind === "delete" ? "Confirm deleting your Kenly data" : "Confirm exporting your Kenly data",
+      text: `Someone asked to ${kind} the data Kenly holds for ${addr}. If that was you, open this link within 24 hours:\n\n${link}\n\nIf it was not you, ignore this email.`,
     });
   }
   return c.body(null, 202);

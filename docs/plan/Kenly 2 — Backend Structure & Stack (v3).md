@@ -1,4 +1,4 @@
-# DevProof 2 — Backend Structure & Stack (v3)
+# Kenly 2 — Backend Structure & Stack (v3)
 
 Dec 17, 2026 · @Ajit-megaproject
 
@@ -14,13 +14,13 @@ Two managed services carry everything: Supabase for data and login, Cloudflare f
 | Public runtime API | Hono (TypeScript) on Cloudflare Workers | Edge caching, rate limiting, Turnstile, cron triggers | Hono also runs on Node, Bun and Deno |
 | Worker to database | Hyperdrive with postgres.js (ADR 0001) | Pooled connections, single-statement atomic writes, and the whole API tested against the real schema | supabase-js over HTTPS |
 | Admin app data access | supabase-js from the web app with the member's JWT, under RLS | Fast to build; isolation is enforced in the database | A tenant admin API in the Worker |
-| Contracts | zod schemas in packages/shared → openapi.json → generated client in devproof-web | One source of truth for Worker, widget and web app | None |
+| Contracts | zod schemas in packages/shared → openapi.json → generated client in kenly-web | One source of truth for Worker, widget and web app | None |
 | Image rendering | SVG drawn in the Worker, converted to PNG with resvg-wasm and bundled DejaVu fonts | Badge and social images drawn from database rows | Pre-render on issue and store in R2 |
 | Email | Resend | Free tier covers launch volume | Postmark or Supabase SMTP |
 | Bot protection | Cloudflare Turnstile on session start | Free and privacy-friendly | hCaptcha |
 | Scheduled work | Cloudflare Cron Triggers calling SQL functions | One scheduler, no extra service | GitHub Actions schedules |
 
-Payments are gone: DevProof is free (ADR 0002), so there is no merchant of record, checkout or payment webhook.
+Payments are gone: Kenly is free (ADR 0002), so there is no merchant of record, checkout or payment webhook.
 
 ## Architecture and the scoring flow
 
@@ -35,7 +35,7 @@ The answer key, token hashes and scoring stay in the Worker and the database. Th
 ## Repository structure
 
 ```text
-devproof-platform/
+kenly-platform/
   apps/api/
     src/
       index.ts                Worker entry: fetch handler and cron triggers
@@ -61,8 +61,8 @@ devproof-platform/
     wrangler.toml
   packages/
     shared/                   zod schemas, openapi.json, limits, question upload parser
-    widget/                   <devproof-quiz> (document 3)
-    react/                    @devproof/react
+    widget/                   <kenly-quiz> (document 3)
+    react/                    @kenly/react
   supabase/
     migrations/               schema, functions, RLS, member functions
     seed.sql                  demo tenant "acme" with a published 69-question quiz
@@ -119,7 +119,7 @@ Removed in v3: `subscriptions` and `payment_events`.
 
 ## Public runtime API
 
-The Worker serves `api.devproof.dev`. Bodies are validated by the shared zod schemas, and the same schemas produce `openapi.json`.
+The Worker serves `api.kenly.dev`. Bodies are validated by the shared zod schemas, and the same schemas produce `openapi.json`.
 
 | Endpoint | Purpose | Guard | Edge cache |
 | --- | --- | --- | --- |
@@ -137,7 +137,7 @@ The Worker serves `api.devproof.dev`. Bodies are validated by the shared zod sch
 | POST /v1/privacy/requests | Email a confirmation link; always 202 | Rate limit | No |
 | POST /v1/privacy/confirm | Delete or export | One-time token, 24 hours | No |
 | POST /v1/beacons | quiz_view, cta_click, cert_share (accepts text/plain for sendBeacon) | Rate limit | No |
-| POST /v1/admin/products/{id}/verify-domain | Check DNS TXT (`_devproof.<domain>` or apex) or meta tag | Member JWT, owner or admin | No |
+| POST /v1/admin/products/{id}/verify-domain | Check DNS TXT (`_kenly.<domain>` or apex) or meta tag | Member JWT, owner or admin | No |
 | POST /v1/admin/api-keys | Create a key, shown once | Member JWT, owner or admin | No |
 | POST /v1/admin/webhooks/{id}/test | Signed test delivery | Member JWT, owner or admin | No |
 | GET /v1/leads?since= | Lead export | Tenant API key with leads:read | No |
@@ -145,7 +145,7 @@ The Worker serves `api.devproof.dev`. Bodies are validated by the shared zod sch
 
 Removed in v3: `POST /v1/webhooks/payments`.
 
-**CORS.** No cookies are used anywhere, so the API answers CORS for any origin; embed origins are enforced at session start, where a session from a site not in `allowed_origins` gets 403 `origin_not_allowed` (devproof.dev's own pages are exempt).
+**CORS.** No cookies are used anywhere, so the API answers CORS for any origin; embed origins are enforced at session start, where a session from a site not in `allowed_origins` gets 403 `origin_not_allowed` (kenly.dev's own pages are exempt).
 
 **Diagnostic rule.** The CTA is the cta_rules row with the highest min_score at or below the score. `missed` lists up to three missed questions that have a product hook, so hooks appear only where the visitor was wrong.
 
@@ -168,7 +168,7 @@ Scoring happens only in the Worker, and the answer key never reaches a browser. 
 | Timing check | A median time per answer below the floor marks the session too\_fast | 2 seconds |
 | Repeat-client check | Many completed sessions from one client on one quiz mark it repeat\_client | 5 or more in 24 hours |
 | Flagged sessions | Still see their result and diagnostic, but cannot claim a badge | Always on |
-| Revocation | Tenants and DevProof can revoke any badge, and caches are purged | Immediate |
+| Revocation | Tenants and Kenly can revoke any badge, and caches are purged | Immediate |
 
 **What this does not stop.** A determined person can look answers up or share them. That is why badges say "Passed the Expert track" instead of "certified" (document 1), and why per-question stats flag questions that are suspiciously easy.
 
@@ -178,7 +178,7 @@ Scoring happens only in the Worker, and the answer key never reaches a browser. 
 
 Badges are issued, signed and drawn on the server. Nothing the browser draws is authoritative.
 
-- **Code.** `dp_` plus 26 base32 characters from 128 random bits, unique in the table, so codes cannot be guessed or enumerated.
+- **Code.** `kn_` plus 26 base32 characters from 128 random bits, unique in the table, so codes cannot be guessed or enumerated.
 - **Signature.** HMAC-SHA256 over a canonical string of the snapshot fields (code, tenant, product, quiz, track, display name, score, total, issued\_at), using a secret held in Worker settings. The verify route recomputes it; a mismatch shows "record altered" and raises an alert. A key id prefix lets the secret rotate.
 - **Issue rules.** One badge per session, only for a completed, passing, unflagged session. The holder types the display name at claim time, and the response returns a one-time manage link.
 - **Name safety.** Names are Unicode-normalised, 1 to 60 characters, using letters, digits, spaces and . - ' only, with no URLs or @. A blocklist check sends doubtful names to a review queue; until approved they show as "Verified developer" and the badge stays unlisted.
@@ -190,18 +190,18 @@ Badges are issued, signed and drawn on the server. Nothing the browser draws is 
 
 ## Privacy, consent and retention
 
-DevProof collects little, keeps it briefly, and separates who is responsible for which data. This is a design baseline, not legal advice; have a lawyer review the terms and data processing agreement before accepting EU tenants.
+Kenly collects little, keeps it briefly, and separates who is responsible for which data. This is a design baseline, not legal advice; have a lawyer review the terms and data processing agreement before accepting EU tenants.
 
 | Data | Responsible party | Notes |
 | --- | --- | --- |
-| Leads (email, name, consent record) | Tenant is controller, DevProof is processor | A data processing agreement is part of the tenant terms; subprocessors are listed publicly |
-| Badges and the public verify record | DevProof is controller | The holder controls visibility and can delete |
-| Anonymous sessions, answers and events | Tenant is controller, DevProof is processor | No direct identifiers stored |
+| Leads (email, name, consent record) | Tenant is controller, Kenly is processor | A data processing agreement is part of the tenant terms; subprocessors are listed publicly |
+| Badges and the public verify record | Kenly is controller | The holder controls visibility and can delete |
+| Anonymous sessions, answers and events | Tenant is controller, Kenly is processor | No direct identifiers stored |
 
 **Principles**
 
 - No cookies and no third-party trackers in the widget. The session token lives in memory.
-- Email is requested only after the result, with an unticked consent box naming the tenant. Tenants edit the text in Settings; every edit creates a new version, and the version and time are stored with the lead. Marketing from DevProof itself needs its own separate opt-in.
+- Email is requested only after the result, with an unticked consent box naming the tenant. Tenants edit the text in Settings; every edit creates a new version, and the version and time are stored with the lead. Marketing from Kenly itself needs its own separate opt-in.
 - Raw IP addresses are never stored; the Worker hashes them immediately with a daily-rotating salt.
 - Badge display names are chosen by the holder and can differ from their real name.
 
@@ -212,7 +212,7 @@ DevProof collects little, keeps it briefly, and separates who is responsible for
 | Sessions and answers | 90 days, then deleted; aggregates stay in daily\_stats |
 | Events | 13 months |
 | Leads | Until the tenant deletes them or the person asks; 30 days after tenant offboarding |
-| Badges | Until the holder deletes or DevProof revokes |
+| Badges | Until the holder deletes or Kenly revokes |
 | Webhook deliveries | 30 days |
 | Audit log | 24 months |
 | Backups | Daily Supabase backups roll off in about a week; weekly dumps after 8 weeks |
@@ -249,7 +249,7 @@ Events are written by the API, not trusted from the browser (except beacons for 
 
 ## Webhooks and jobs
 
-**Webhooks.** Tenants subscribe to `lead.created` and `certificate.issued`. Each delivery carries `DevProof-Signature: t=<unix>,v1=<hex>`, an HMAC-SHA256 of `<t>.<body>` with the endpoint's secret. Failed deliveries retry after 1, 5, 30, 120 and 720 minutes; after the fifth failure the owner is emailed. Deliveries are kept 30 days.
+**Webhooks.** Tenants subscribe to `lead.created` and `certificate.issued`. Each delivery carries `Kenly-Signature: t=<unix>,v1=<hex>`, an HMAC-SHA256 of `<t>.<body>` with the endpoint's secret. Failed deliveries retry after 1, 5, 30, 120 and 720 minutes; after the fifth failure the owner is emailed. Deliveries are kept 30 days.
 
 | Job | Cron | What it does |
 | --- | --- | --- |
@@ -264,6 +264,6 @@ Events are written by the API, not trusted from the browser (except beacons for 
 - **RLS tests.** 29 pgTAP assertions, run in CI on plain Postgres with `supabase/tests/local/bootstrap.sql` standing in for Supabase's roles and `auth.uid()`.
 - **Unit tests.** Scoring (bands, draws, option mapping round trips, monotonic scores, flags), CTA choice, signatures and key rotation, codes, display names, client hashes: 13 tests.
 - **API integration tests.** 22 tests run the real Hono app against a migrated, seeded database: full attempt to badge, final answers, idempotent completion, expiry, flags, origin allowlist, rate limits, ceiling, Turnstile, kill switch, privacy export and delete, admin JWTs, API keys, domain proof, signed webhook retries, rollups and ceiling emails.
-- **Contract.** `openapi.json` is generated from the zod schemas; CI fails if it is out of date, and deploys open a pull request that regenerates the client in devproof-web.
+- **Contract.** `openapi.json` is generated from the zod schemas; CI fails if it is out of date, and deploys open a pull request that regenerates the client in kenly-web.
 - **Upload parser.** 6 tests for JSON, CSV and Markdown parsing and row-level errors.
 - **Seed data.** `supabase/seed.sql` creates tenant `acme` with a published, listed quiz of 69 questions (v2 said 40, which cannot pass the 3x rule).
