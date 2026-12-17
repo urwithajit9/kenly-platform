@@ -46,8 +46,8 @@ For staging, use `api.staging.kenly.dev` and `staging.kenly.dev`.
 cd kenly-platform && git switch main && git pull
 export KENLY_ENV=production
 export SUPABASE_URL=https://<ref>.supabase.co
-export SUPABASE_DB_URL='postgres://postgres:<password>@db.<ref>.supabase.co:5432/postgres' # evnx:allow connection-string-credentials reason=placeholder
-export SUPABASE_POOLER_URL='postgres://postgres.<ref>:<password>@aws-0-us-east-1.pooler.supabase.com:5432/postgres' # evnx:allow connection-string-credentials reason=placeholder
+export SUPABASE_DB_URL='postgres://postgres:<password>@db.<ref>.supabase.co:5432/postgres' # evnx:allow connection-string-credentials reason=false-positive
+export SUPABASE_POOLER_URL='postgres://postgres.<ref>:<password>@aws-0-us-east-1.pooler.supabase.com:5432/postgres' # evnx:allow connection-string-credentials reason=false-positive
 export RESEND_API_KEY=re_...           # strongly recommended
 export ALERT_EMAIL=you@example.com     # signature-mismatch and ceiling alerts
 export KENLY_OWNER_EMAIL=you@example.com   # sign up at kenly.dev first; makes you owner of Kenly's own quizzes

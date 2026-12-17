@@ -10,7 +10,7 @@ export function base64url(bytes: Uint8Array): string {
   return btoa(s).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
 }
 
-const B32 = "abcdefghijklmnopqrstuvwxyz234567"; // evnx:allow high-entropy-string reason=base32-alphabet
+const B32 = "abcdefghijklmnopqrstuvwxyz234567"; // evnx:allow high-entropy-string reason=false-positive
 export function base32(bytes: Uint8Array): string {
   let bits = 0;
   let value = 0;
