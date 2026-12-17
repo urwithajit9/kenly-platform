@@ -104,3 +104,22 @@ describe("client hash", () => {
     expect(await clientHash("s", "1.2.3.4", "ua", d1)).not.toBe(await clientHash("s", "1.2.3.4", "ua", d2));
   });
 });
+
+describe("email templates", () => {
+  it("send HTML with a text fallback and escape user-written text", async () => {
+    const { badgeCodeEmail, badgeReadyEmail } = await import("../src/core/email-templates");
+    const code = badgeCodeEmail({ webOrigin: "https://kenly.dev", code: "069514", track: "Beginner", quizTitle: `<script>x</script> & "Docker"`, minutes: 15 });
+    expect(code.subject).toBe("069514 is your Kenly badge code");
+    expect(code.text).toContain("069514");
+    expect(code.html).toContain(">069514</div>");
+    expect(code.html).not.toContain("<script>");
+    expect(code.html).toContain("&lt;script&gt;x&lt;/script&gt; &amp; &quot;Docker&quot;");
+    const ready = badgeReadyEmail({
+      webOrigin: "https://kenly.dev", track: "Expert", quizTitle: "Docker", verifyUrl: "https://kenly.dev/verify/kn_a",
+      manageUrl: "https://kenly.dev/badge/manage#code=kn_a&token=t", imageUrl: "https://api.kenly.dev/v1/verify/kn_a/badge.png",
+    });
+    expect(ready.text).toContain("https://kenly.dev/badge/manage#code=kn_a&token=t");
+    expect(ready.html).toContain('href="https://kenly.dev/badge/manage#code=kn_a&amp;token=t"');
+    expect(ready.html).toContain('src="https://api.kenly.dev/v1/verify/kn_a/badge.png"');
+  });
+});

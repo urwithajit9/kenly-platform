@@ -38,7 +38,9 @@ export interface Deps {
   renderPng?: (svg: string) => Promise<Uint8Array>;
   /** Store for rendered PNGs, keyed by badge code and SVG hash. */
   pngCache?: { get(key: string): Promise<Uint8Array | null>; put(key: string, png: Uint8Array): Promise<void> };
-  sendEmail?: (msg: { to: string; subject: string; text: string }) => Promise<void>;
+  sendEmail?: (msg: { to: string; subject: string; text: string; html?: string }) => Promise<void>;
+  /** Set when the deps belong to one request (the Worker): closes its database pool afterwards. */
+  end?: () => Promise<void>;
 }
 
 export type AppEnv = {

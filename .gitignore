@@ -11,3 +11,4 @@ coverage
 # evnx backups and undo data
 *.bak
 .evnx/
+supabase/.temp/

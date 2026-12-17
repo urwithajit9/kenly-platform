@@ -45,11 +45,12 @@ function imageDeps(env: Bindings): Pick<Deps, "renderPng" | "pngCache"> {
   };
 }
 
-const pools = new WeakMap<object, Deps>();
+// A new pool for every request: a Worker may not use a socket opened while serving another request
+// ("Cannot perform I/O on behalf of a different request"). Sharing one pool made every other call
+// fail. Hyperdrive pools the real database connections, so this costs little.
 function depsFor(env: Bindings): Deps {
-  let d = pools.get(env);
-  if (!d) pools.set(env, (d = { sql: connect(env), fetch: (...a) => fetch(...a), ...imageDeps(env) }));
-  return d;
+  const sql = connect(env);
+  return { sql, fetch: (...a) => fetch(...a), ...imageDeps(env), end: () => sql.end({ timeout: 5 }) };
 }
 
 const app = createApp(depsFor);
