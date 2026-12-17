@@ -175,7 +175,8 @@ kenly-web/               hand-maintained (started in Lovable)
 - [x] **Region:** one primary Supabase region in US East; an EU option can follow if tenants require it.
 - [x] **Widget:** hand-built in `kenly-platform`. Lovable is no longer used for anything.
 - [x] **Name:** Kenly (decided Dec 17, 2026), replacing DevProof so the product can grow beyond developer docs. Code abbreviations follow it: `kn_` badge codes, `kns_`/`knk_`/`knm_`/`knr_` tokens, `--kn-*` CSS variables, `<kenly-quiz>`.
-- [ ] **Trademark and domain:** check Kenly in the USPTO, WIPO and KIPRIS databases (education and software classes) and register the domain before launch. The code assumes kenly.dev.
+- [x] **Domain:** kenly.dev registered Dec 18, 2026 for one year ($8.28 first year, renews at $12.42). Turn on auto-renew, or renew before Dec 18, 2027. Compared on renewal price: cheap-promo TLDs such as .site and .online renew at about $15 a year, and kenly.io, .tech, .xyz and .me were taken.
+- [ ] **Trademark:** check Kenly in the USPTO, WIPO and KIPRIS databases (education and software classes) before launch.
 - [ ] **Seed quizzes under Kenly's name:** assumed yes, since the first one is drafted; confirm before publishing.
 
 ## v1 review fixes

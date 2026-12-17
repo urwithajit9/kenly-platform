@@ -164,4 +164,20 @@ describe("<kenly-quiz>", () => {
     await tick(); await tick();
     expect($(el, "a").getAttribute("href")).toBe("https://kenly.dev/q/acme/env");
   });
+
+  it("renders `inline code` from question banks as code, and escapes everything else", async () => {
+    const q0 = (start.questions as { text: string; options: string[] }[])[0]!;
+    const saved = { text: q0.text, options: [...q0.options] };
+    q0.text = "Which command lists `<containers>`?";
+    q0.options = ["`docker ps`", "docker <b>bold</b>"];
+    const el = mount();
+    await tick();
+    $(el, '[data-a="start"]').click();
+    await tick(); await tick();
+    expect($(el, "#qt").innerHTML).toBe("Which command lists <code>&lt;containers&gt;</code>?");
+    const opts = el.shadowRoot!.querySelectorAll(".ot");
+    expect(opts[0]!.innerHTML).toBe("<code>docker ps</code>");
+    expect(opts[1]!.querySelector("b")).toBeNull();
+    Object.assign(q0, saved);
+  });
 });

@@ -5,6 +5,8 @@ import { CSS } from "./styles";
 
 type Q = StartSessionResponse["questions"][number];
 const esc = (s: unknown) => String(s ?? "").replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
+/** Escape, then render `inline code` from question banks as <code>. */
+const md = (s: unknown) => esc(s).replace(/`([^`\n]+)`/g, "<code>$1</code>");
 const safeUrl = (u: string) => (/^https?:\/\//i.test(u) ? u : "#");
 
 declare global {
@@ -182,7 +184,7 @@ export class KenlyQuiz extends HTMLElement {
     const q = this.s?.questions[this.i];
     if (!q) {
       return this.paint(
-        `<p class="muted">${esc(m.tenant_name)} · ${esc(m.product_name)}</p><h2 tabindex="-1" data-focus>${esc(m.title)}</h2>` +
+        `<p class="muted">${esc(m.tenant_name === m.product_name ? m.tenant_name : `${m.tenant_name} · ${m.product_name}`)}</p><h2 tabindex="-1" data-focus>${esc(m.title)}</h2>` +
           (m.description ? `<p>${esc(m.description)}</p>` : "") +
           `<p class="muted">Pick a track. Score ${m.pass_mark}% or more to earn a badge.${m.seconds_per_question ? ` Each question has ${m.seconds_per_question} seconds.` : ""}</p>` +
           (m.seconds_per_question
@@ -203,14 +205,14 @@ export class KenlyQuiz extends HTMLElement {
       .map((o, k) => {
         const state = v ? (k === v.correct_option ? " ok" : k === this.picked ? " bad" : "") : k === this.picked ? " sel" : "";
         const mark = v && k === v.correct_option ? `<span class="mk">✓ Correct</span>` : v && k === this.picked ? `<span class="mk">✗ Your answer</span>` : "";
-        return `<button class="opt${state}" role="radio" aria-checked="${k === this.picked}" data-a="pick" data-i="${k}" tabindex="${(this.picked ?? 0) === k ? 0 : -1}" ${v ? "disabled" : ""}><span class="code">${esc(o)}</span>${mark}</button>`;
+        return `<button class="opt${state}" role="radio" aria-checked="${k === this.picked}" data-a="pick" data-i="${k}" tabindex="${(this.picked ?? 0) === k ? 0 : -1}" ${v ? "disabled" : ""}><span class="ot">${md(o)}</span>${mark}</button>`;
       })
       .join("");
     return (
       `<div class="bar" role="progressbar" aria-valuemin="0" aria-valuemax="${total}" aria-valuenow="${this.i}" aria-label="Progress"><i style="width:${(this.i / total) * 100}%"></i></div>` +
-      `<p class="muted">Question ${this.i + 1} of ${total}${this.s!.seconds_per_question ? ` · <span class="clock" role="timer">${esc(this.clockText())}</span>` : ""}</p><h3 id="qt" class="code" tabindex="-1" ${v ? "" : "data-focus"}>${esc(q.text)}</h3>` +
+      `<p class="muted">Question ${this.i + 1} of ${total}${this.s!.seconds_per_question ? ` · <span class="clock" role="timer">${esc(this.clockText())}</span>` : ""}</p><h3 id="qt" class="qt" tabindex="-1" ${v ? "" : "data-focus"}>${md(q.text)}</h3>` +
       `<div role="radiogroup" aria-labelledby="qt">${opts}</div>` +
-      `<div aria-live="polite">${v ? `<p class="${v.correct ? "good" : "warn"}" tabindex="-1" data-focus><b>${v.correct ? "✓ Correct." : "✗ Not quite."}</b> ${esc(v.explanation)}</p>` : ""}</div>` +
+      `<div aria-live="polite">${v ? `<p class="${v.correct ? "good" : "warn"}" tabindex="-1" data-focus><b>${v.correct ? "✓ Correct." : "✗ Not quite."}</b> ${md(v.explanation)}</p>` : ""}</div>` +
       `<p class="err" role="alert"></p>` +
       (v
         ? `<button class="btn primary" data-a="next">${this.i + 1 < total ? "Next question" : "See my result"}</button>`
@@ -229,7 +231,7 @@ export class KenlyQuiz extends HTMLElement {
         `</div>`
       : "";
     const missed = r.missed.length
-      ? `<h4>Worth a second look</h4><ul class="miss">${r.missed.map((m) => `<li><p class="code">${esc(m.text)}</p>${m.explanation ? `<p class="muted">${esc(m.explanation)}</p>` : ""}${m.product_hook ? `<p>${esc(m.product_hook)}</p>` : ""}</li>`).join("")}</ul>`
+      ? `<h4>Worth a second look</h4><ul class="miss">${r.missed.map((m) => `<li><p class="qt">${md(m.text)}</p>${m.explanation ? `<p class="muted">${md(m.explanation)}</p>` : ""}${m.product_hook ? `<p>${esc(m.product_hook)}</p>` : ""}</li>`).join("")}</ul>`
       : "";
     // Sponsored offers: always labelled, visually separate, and outside the score and badge.
     const spon = (r.recommendations ?? [])

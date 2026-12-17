@@ -693,8 +693,9 @@ describe("kenly skills", () => {
     expect(meta.modules).toEqual({ leads: false, badges: true, sponsors: true });
     expect(meta.tracks.map((t) => t.questions)).toEqual([4, 5, 6]);
     expect(meta.listed).toBe(true);
+    const quizzes = (JSON.parse(readFileSync(new URL("../../../content/kenly-quizzes/quizzes.json", import.meta.url), "utf8")) as { quizzes: unknown[] }).quizzes.length;
     const [n] = await sql<{ n: number }[]>`select count(*)::int as n from questions q join tenants t on t.id = q.tenant_id where t.slug = 'kenly'`;
-    expect(n!.n).toBe(90);
+    expect(n!.n).toBe(45 * quizzes);
     const res = await req("/v1/sessions", { body: { quiz: "kenly/env-and-secrets", track: "Master" }, origin: null, ip: "10.6.6.6" });
     expect(res.status).toBe(201);
   });
