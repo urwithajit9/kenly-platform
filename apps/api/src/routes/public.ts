@@ -5,6 +5,7 @@ import type { Sql } from "postgres";
 import type { AppEnv } from "../env";
 import { randomToken, sha256 } from "../core/crypto";
 import { sendEmail } from "../core/email";
+import { privacyConfirmEmail } from "../core/email-templates";
 import { edgeCache as cache, gone, notFound, tooMany } from "../core/http";
 import { allow } from "../core/ratelimit";
 import { validationHook } from "../core/validate";
@@ -104,11 +105,7 @@ pub.post("/privacy/requests", zValidator("json", PrivacyRequestBody, validationH
     const token = randomToken("knr");
     await sql`insert into privacy_requests (email, kind, token_hash) values (${addr}, ${kind}, ${await sha256(token)})`;
     const link = `${c.env.WEB_ORIGIN}/privacy/confirm#token=${token}`;
-    await sendEmail(c.env, c.var.deps, {
-      to: addr,
-      subject: kind === "delete" ? "Confirm deleting your Kenly data" : "Confirm exporting your Kenly data",
-      text: `Someone asked to ${kind} the data Kenly holds for ${addr}. If that was you, open this link within 24 hours:\n\n${link}\n\nIf it was not you, ignore this email.`,
-    });
+    await sendEmail(c.env, c.var.deps, { to: addr, ...privacyConfirmEmail({ webOrigin: c.env.WEB_ORIGIN, kind, email: addr, link }) });
   }
   return c.body(null, 202);
 });

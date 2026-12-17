@@ -2,6 +2,7 @@ import type { Sql } from "postgres";
 import type { Bindings, Deps } from "../env";
 import { hmac } from "./crypto";
 import { sendEmail } from "./email";
+import { webhookFailedEmail } from "./email-templates";
 
 const BACKOFF_MINUTES = [1, 5, 30, 120, 720];
 export const MAX_ATTEMPTS = BACKOFF_MINUTES.length;
@@ -59,8 +60,7 @@ export async function processDue(env: Bindings, deps: Deps, limit = 25): Promise
       if (owner?.email) {
         await sendEmail(env, deps, {
           to: owner.email,
-          subject: "A Kenly webhook delivery failed",
-          text: `We could not deliver a webhook to ${d.url} after ${MAX_ATTEMPTS} attempts (last status ${status || "no response"}). Check the endpoint in Settings.`,
+          ...webhookFailedEmail({ webOrigin: env.WEB_ORIGIN, url: d.url, attempts: MAX_ATTEMPTS, status }),
         }).catch(() => {});
       }
     } else {

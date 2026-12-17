@@ -1,6 +1,7 @@
 import { LIMITS } from "@kenly/shared";
 import type { Bindings, Deps } from "../env";
 import { sendEmail } from "../core/email";
+import { ceilingEmail } from "../core/email-templates";
 import { processDue } from "../core/webhooks";
 
 export const CRONS = { everyMinute: "* * * * *", hourly: "0 * * * *", daily: "15 3 * * *" } as const;
@@ -23,8 +24,7 @@ export async function ceilingWarnings(env: Bindings, deps: Deps) {
     if (already) continue;
     await sendEmail(env, deps, {
       to: r.email,
-      subject: level === "reached" ? `${r.name} reached its monthly Kenly limit` : `${r.name} is close to its monthly Kenly limit`,
-      text: `${r.name} has started ${r.used} of ${r.ceiling} quiz sessions this month. Kenly is free; the limit only protects the service from abuse. Reply to this email if your traffic is genuine and we will raise it.`,
+      ...ceilingEmail({ webOrigin: env.WEB_ORIGIN, name: r.name, used: r.used, ceiling: r.ceiling, reached: level === "reached" }),
     });
     await sql`insert into audit_log (tenant_id, action, target) values (${r.id}, 'ceiling.warn', ${target})`;
     sent++;

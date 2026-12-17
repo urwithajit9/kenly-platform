@@ -9,6 +9,7 @@ import { newCode, signSnapshot, verifySnapshot } from "../../core/cert";
 import { requireApiKey } from "../../core/auth";
 import { hmac, randomInt, randomToken, safeEqual, sha256 } from "../../core/crypto";
 import { sendEmail } from "../../core/email";
+import { badgeCodeEmail, badgeReadyEmail } from "../../core/email-templates";
 import { bad, bearer, conflict, edgeCache as cache, forbidden, notFound, tooMany, unauthorized } from "../../core/http";
 import type { ProductModule } from "../../core/modules";
 import { allow } from "../../core/ratelimit";
@@ -83,8 +84,7 @@ skillSessionRoutes.post("/:id/certificate/code", zValidator("json", BadgeCodeBod
   const [q] = await sql<{ title: string }[]>`select title from quizzes where id = ${s.quiz_id}`;
   await sendEmail(c.env, c.var.deps, {
     to: email,
-    subject: `${code} is your Kenly badge code`,
-    text: `Your code to claim the ${s.track} badge for "${q!.title}" is ${code}.\n\nIt expires in ${LIMITS.badgeCodeMinutes} minutes. If you did not take this quiz, ignore this email.`,
+    ...badgeCodeEmail({ webOrigin: c.env.WEB_ORIGIN, code, track: s.track, quizTitle: q!.title, minutes: LIMITS.badgeCodeMinutes }),
   });
   await event(sql, s.tenant_id, s.quiz_id, s.id, "badge_code_sent", { track: s.track });
   return c.json({ expires_at: expires.toISOString(), email_hint: maskEmail(email) }, 202);
@@ -153,8 +153,10 @@ skillSessionRoutes.post("/:id/certificate", zValidator("json", CertificateClaimB
   const manageUrl = `${env.WEB_ORIGIN}/badge/manage#code=${code}&token=${manageToken}`;
   await sendEmail(env, c.var.deps, {
     to: claim.email,
-    subject: `Your ${s.track} badge for ${info!.quiz_title}`,
-    text: `Your badge is ready.\n\nShare it: ${verifyUrl}\n\nManage it (keep this link private; it lets you hide or delete the badge): ${manageUrl}`,
+    ...badgeReadyEmail({
+      webOrigin: env.WEB_ORIGIN, track: s.track, quizTitle: info!.quiz_title, verifyUrl, manageUrl,
+      imageUrl: `${env.API_ORIGIN}/v1/verify/${code}/badge.png`,
+    }),
   });
   await event(sql, s.tenant_id, s.quiz_id, s.id, "cert_issued", { track: s.track, score_pct: s.score_pct });
   await enqueue(sql, s.tenant_id, "certificate.issued", { code, track: s.track, score_pct: s.score_pct, verify_url: verifyUrl });

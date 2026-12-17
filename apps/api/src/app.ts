@@ -17,7 +17,8 @@ export function connect(env: Bindings) {
   return postgres(url, { max: 5, prepare: true, idle_timeout: 5 });
 }
 
-/** makeDeps lets tests share one pool; the Worker creates a pool per request (Hyperdrive pools for us). */
+/** makeDeps lets tests share one pool; the Worker creates a pool per request (Hyperdrive pools for us)
+ *  and sets deps.end so it is closed after the response. */
 export function createApp(makeDeps: (env: Bindings) => Deps) {
   const app = new Hono<AppEnv>();
 
@@ -26,9 +27,22 @@ export function createApp(makeDeps: (env: Bindings) => Deps) {
     c.set("deps", deps);
     c.set("sql", deps.sql);
     const ip = c.req.header("cf-connecting-ip") ?? c.req.header("x-forwarded-for")?.split(",")[0]?.trim() ?? "0.0.0.0";
-    c.set("clientHash", await clientHash(c.env.CLIENT_HASH_SECRET, ip, c.req.header("user-agent") ?? ""));
-    await next();
-    c.header("x-content-type-options", "nosniff");
+    try {
+      c.set("clientHash", await clientHash(c.env.CLIENT_HASH_SECRET, ip, c.req.header("user-agent") ?? ""));
+      await next();
+      c.header("x-content-type-options", "nosniff");
+    } finally {
+      // Workers can't reuse a socket opened by another request, so each request gets its own pool
+      // (Hyperdrive keeps the real connections warm) and closes it once the response is sent.
+      if (deps.end) {
+        const closing = deps.end().catch(() => {});
+        try {
+          c.executionCtx.waitUntil(closing);
+        } catch {
+          await closing;
+        }
+      }
+    }
   });
 
   // No cookies anywhere, so any origin may call the API; embed origins are enforced at session start.
