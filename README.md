@@ -28,6 +28,16 @@ cp apps/api/.dev.vars.example apps/api/.dev.vars && pnpm --filter @devproof/api 
 The seed creates tenant `acme` with the published quiz `acme/env-mastery` (69 questions, enough for
 the 3x pool rule on every track).
 
+## Moderation
+
+Staff-only commands for the weekly pass (directory listings, badge names, reports, revocations,
+ceilings, suspensions). They need a privileged connection string and never run in the Worker:
+
+```sh
+MODERATION_DATABASE_URL=postgres://... pnpm moderate summary
+pnpm moderate help
+```
+
 ## What you still do by hand (accounts and secrets)
 
 1. Create the Supabase projects (production on Pro in US East, staging on free), enable email

@@ -12,9 +12,11 @@
     "openapi": "pnpm --filter @devproof/shared openapi",
     "db:test": "scripts/db-test.sh",
     "size": "pnpm --filter @devproof/widget size",
-    "validate-questions": "tsx scripts/validate-questions.ts"
+    "validate-questions": "tsx scripts/validate-questions.ts",
+    "moderate": "tsx scripts/moderate.ts"
   },
   "devDependencies": {
+    "postgres": "^3.4.11",
     "tsx": "^4.23.16",
     "typescript": "^5.9.3"
   }
