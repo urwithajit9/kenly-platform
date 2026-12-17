@@ -31,6 +31,8 @@ export class KenlyQuiz extends HTMLElement {
   private claimHint?: string;
   private claimName = "";
   private claimEmail = "";
+  private extraTime = false;
+  private sponsorDone = new Set<string>();
 
   // Frameworks such as React 19 set unknown props as properties; mirror them to attributes.
   set quiz(v: string) { this.setAttribute("quiz", v); }
@@ -182,7 +184,11 @@ export class KenlyQuiz extends HTMLElement {
       return this.paint(
         `<p class="muted">${esc(m.tenant_name)} · ${esc(m.product_name)}</p><h2 tabindex="-1" data-focus>${esc(m.title)}</h2>` +
           (m.description ? `<p>${esc(m.description)}</p>` : "") +
-          `<p class="muted">Pick a track. Score ${m.pass_mark}% or more to earn a badge.</p><div class="tracks">` +
+          `<p class="muted">Pick a track. Score ${m.pass_mark}% or more to earn a badge.${m.seconds_per_question ? ` Each question has ${m.seconds_per_question} seconds.` : ""}</p>` +
+          (m.seconds_per_question
+            ? `<label class="chk"><input type="checkbox" data-a="extra" ${this.extraTime ? "checked" : ""}> I need extra time (${m.seconds_per_question * 2} seconds per question)</label>`
+            : "") +
+          `<div class="tracks">` +
           m.tracks.map((t) => `<button class="btn opt" data-a="start" data-t="${t.track}" ${this.busy ? "disabled" : ""}><b>${t.track}</b><span>${t.questions} questions</span></button>`).join("") +
           `</div><p class="err" role="alert"></p><p class="tiny">Scored on the Kenly server. No cookies.</p>`,
       );
@@ -227,7 +233,13 @@ export class KenlyQuiz extends HTMLElement {
       : "";
     // Sponsored offers: always labelled, visually separate, and outside the score and badge.
     const spon = (r.recommendations ?? [])
-      .map((o) => `<div class="cta spon"><span class="tag">Sponsored · ${esc(o.sponsor_name)}</span><b>${esc(o.title)}</b>${o.body ? `<p>${esc(o.body)}</p>` : ""}<a class="btn" href="${esc(safeUrl(o.click_url))}" target="_blank" rel="sponsored noopener noreferrer">${esc(o.cta_label)}</a></div>`)
+      .map((o) => `<div class="cta spon"><span class="tag">Sponsored · ${esc(o.sponsor_name)}</span><b>${esc(o.title)}</b>${o.body ? `<p>${esc(o.body)}</p>` : ""}<a class="btn" href="${esc(safeUrl(o.click_url))}" target="_blank" rel="sponsored noopener noreferrer">${esc(o.cta_label)}</a>` +
+        (o.consent_text
+          ? this.sponsorDone.has(o.offer_id)
+            ? `<p class="good">Thanks. ${esc(o.sponsor_name)} may contact you about this.</p>`
+            : `<form data-f="spon" data-o="${esc(o.offer_id)}" class="f"><label>Your email<input name="e" type="email" required autocomplete="email"></label><label class="chk"><input name="c" type="checkbox" required> ${esc(o.consent_text)}</label><button class="btn" ${this.busy ? "disabled" : ""}>Send to ${esc(o.sponsor_name)}</button></form>`
+          : "") +
+        `</div>`)
       .join("");
     const claim = this.claimHint
       ? `<form data-f="code" class="f"><label>Code sent to ${esc(this.claimHint)}<input name="k" required inputmode="numeric" pattern="[0-9]{6}" maxlength="6" autocomplete="one-time-code" data-focus></label><button class="btn primary" ${this.busy ? "disabled" : ""}>Confirm and claim</button><button type="button" class="btn link" data-a="resend">Send a new code</button></form>`
@@ -290,11 +302,20 @@ export class KenlyQuiz extends HTMLElement {
         this.render();
         this.track = el.dataset.t as Track;
         const utm = Object.fromEntries([...new URLSearchParams(location.search)].filter(([k]) => k.startsWith("utm_")).map(([k, v]) => [k.slice(4), v.slice(0, 200)]));
-        this.s = await this.call<StartSessionResponse>("/v1/sessions", { quiz: this.quizRef, track: this.track, turnstile: await this.turnstile(), utm });
+        this.s = await this.call<StartSessionResponse>("/v1/sessions", { quiz: this.quizRef, track: this.track, turnstile: await this.turnstile(), utm, ...(this.extraTime ? { extra_time: true } : {}) });
         Object.assign(this, { i: 0, picked: null, verdict: undefined, busy: false, shownAt: Date.now(), clockFrom: Date.now() });
         this.emit("start", { track: this.track, total: this.s.total });
         this.render();
         this.startClock();
+      } else if (a === "extra") this.extraTime = (el as HTMLInputElement).checked;
+      else if (a === "spon") {
+        e.preventDefault();
+        const f = el as HTMLFormElement;
+        this.busy = true;
+        await this.call(`/v1/sessions/${this.s!.session_id}/sponsor-lead`, { offer_id: f.dataset.o, email: (f.elements.namedItem("e") as HTMLInputElement).value, consent: true });
+        this.sponsorDone.add(f.dataset.o!);
+        this.busy = false;
+        this.render();
       } else if (a === "pick") (this.picked = Number(el.dataset.i)), this.render();
       else if (a === "submit") await this.submit();
       else if (a === "next") {
@@ -340,12 +361,12 @@ export class KenlyQuiz extends HTMLElement {
         this.busy = true;
         const b = await this.call<{ code: string; verify_url: string; manage_url: string }>(`/v1/sessions/${this.s!.session_id}/certificate`, { code });
         this.busy = false;
-        this.badgeHtml = `<div class="cta"><b>Your badge is ready</b><p><a href="${esc(safeUrl(b.verify_url))}" target="_blank" rel="noopener">View and share your badge</a></p><p class="tiny">We also emailed you a private link to change visibility or delete the badge later: <a href="${esc(safeUrl(b.manage_url))}" target="_blank" rel="noopener">manage badge</a></p></div>`;
+        this.badgeHtml = `<div class="cta"><b>Your badge is ready</b><p><a href="${esc(safeUrl(b.verify_url))}" target="_blank" rel="noopener">View and share your badge</a></p><p class="tiny">We also emailed you a private link to change visibility or delete the badge later: <a href="${esc(safeUrl(b.manage_url))}" target="_blank" rel="noopener">manage badge</a>. Public badges appear on the <a href="${esc(`${this.webBase}/wall/${this.meta?.tenant ?? ""}`)}" target="_blank" rel="noopener">badge wall</a>.</p></div>`;
         this.emit("badge", { code: b.code, verifyUrl: b.verify_url });
         this.render();
       } else if (a === "restart") {
         clearInterval(this.tick);
-        Object.assign(this, { s: undefined, result: undefined, badgeHtml: undefined, leadDone: false, busy: false, claimHint: undefined });
+        Object.assign(this, { s: undefined, result: undefined, badgeHtml: undefined, leadDone: false, busy: false, claimHint: undefined, sponsorDone: new Set() });
         this.render();
       }
     } catch (x) {

@@ -22,6 +22,7 @@ beforeEach(() => {
     if (url.includes("/complete")) return j(complete);
     if (url.endsWith("/certificate/code")) return j({ expires_at: "", email_hint: "a****@example.com" }, 202);
     if (url.endsWith("/certificate")) return j({ code: "kn_x", verify_url: "https://kenly.test/verify/kn_x", manage_url: "https://kenly.test/badge/manage#code=kn_x&token=knm_y" }, 201);
+    if (url.endsWith("/sponsor-lead")) return new Response(null, { status: 204 });
     if (url.includes("/beacons")) return new Response(null, { status: 204 });
     return j({ error: { message: "nope" } }, 404);
   });
@@ -117,6 +118,35 @@ describe("<kenly-quiz>", () => {
     expect(calls.find((c) => c.url.endsWith("/certificate"))!.body).toEqual({ code: "123456" });
     expect(el.shadowRoot!.textContent).toContain("Your badge is ready");
     (start as { seconds_per_question?: number }).seconds_per_question = s0;
+    complete.recommendations = [];
+  });
+
+  it("asks for extra time before starting and takes a sponsor opt-in in its own box", async () => {
+    (meta as { seconds_per_question?: number }).seconds_per_question = 90;
+    complete.recommendations = [{ offer_id: "o1", sponsor_name: "Acme Academy", title: "Env course", body: null, cta_label: "Learn more", click_url: "https://api.test/v1/r/o1", consent_text: "Share my email with Acme Academy" }];
+    const el = mount();
+    await tick();
+    const extra = $(el, 'input[data-a="extra"]') as HTMLInputElement;
+    expect(extra.closest("label")!.textContent).toContain("180 seconds");
+    extra.click();
+    $(el, '[data-a="start"]').click();
+    await tick(); await tick();
+    expect(calls.find((c) => c.url.endsWith("/v1/sessions"))!.body).toMatchObject({ extra_time: true });
+    for (let q = 0; q < 2; q++) {
+      $(el, '[data-i="0"]').click();
+      $(el, '[data-a="submit"]').click();
+      await tick();
+      $(el, '[data-a="next"]').click();
+      await tick();
+    }
+    const f = $(el, 'form[data-f="spon"]') as HTMLFormElement;
+    expect((f.querySelector("input[type=checkbox]") as HTMLInputElement).checked).toBe(false);
+    (f.elements.namedItem("e") as HTMLInputElement).value = "fan@example.com";
+    f.dispatchEvent(new Event("submit"));
+    await tick(); await tick();
+    expect(calls.find((c) => c.url.endsWith("/sponsor-lead"))!.body).toEqual({ offer_id: "o1", email: "fan@example.com", consent: true });
+    expect($(el, ".spon").textContent).toContain("may contact you");
+    delete (meta as { seconds_per_question?: number }).seconds_per_question;
     complete.recommendations = [];
   });
 
