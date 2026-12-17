@@ -12,14 +12,15 @@ insert into public.quizzes (id, tenant_id, product_id, title, description, slug)
   ('00000000-0000-4000-8000-000000000021', '00000000-0000-4000-8000-000000000001',
    '00000000-0000-4000-8000-000000000011', 'Env Mastery', 'How well do you know environment files?', 'env-mastery');
 
-insert into public.questions (tenant_id, quiz_id, external_id, level, question_text, options, correct_index, explanation, product_hook)
+insert into public.questions (tenant_id, quiz_id, external_id, level, question_text, options, correct_index, explanation, product_hook, topics)
 select '00000000-0000-4000-8000-000000000001', '00000000-0000-4000-8000-000000000021',
   lower(l.level) || '-' || n, l.level,
   format('Demo %s question %s: which option is the correct one?', l.level, n),
   jsonb_build_array('Option A', 'Option B', 'Option C', 'Option D'),
   n % 4,
   format('Option %s is correct for demo question %s.', chr(65 + n % 4), n),
-  case when n % 2 = 0 then 'Acme Env checks this for you automatically.' end
+  case when n % 2 = 0 then 'Acme Env checks this for you automatically.' end,
+  (array['{env}', '{secrets}', '{env,ci}'])[1 + n % 3]::text[]
 from (values ('Beginner', 15), ('Expert', 24), ('Master', 30)) as l(level, cnt),
   lateral generate_series(1, l.cnt) as n;
 

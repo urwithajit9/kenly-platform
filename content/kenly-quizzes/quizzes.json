@@ -1,0 +1,135 @@
+{
+  "tenant": {
+    "name": "Kenly",
+    "slug": "kenly"
+  },
+  "product": {
+    "name": "Kenly",
+    "target_url": "https://kenly.dev",
+    "domain": "kenly.dev",
+    "brand_color": "#4F46E5"
+  },
+  "quizzes": [
+    {
+      "slug": "git-essentials",
+      "title": "Git essentials",
+      "description": "From your first commit to recovering lost work with the reflog.",
+      "file": "git.md",
+      "config": {
+        "beginner": 4,
+        "expert": 5,
+        "master": 6
+      }
+    },
+    {
+      "slug": "env-and-secrets",
+      "title": "Environment files and secrets",
+      "description": "How to configure apps safely, from .env basics to leaked-secret response.",
+      "file": "env-secrets.md",
+      "config": {
+        "beginner": 4,
+        "expert": 5,
+        "master": 6
+      }
+    },
+    {
+      "slug": "docker",
+      "title": "Docker essentials",
+      "description": "Images, containers, Dockerfiles, Compose, volumes and networks.",
+      "file": "docker.md",
+      "config": {
+        "beginner": 4,
+        "expert": 5,
+        "master": 6
+      }
+    },
+    {
+      "slug": "kubernetes",
+      "title": "Kubernetes essentials",
+      "description": "Pods, deployments, services, probes, RBAC and troubleshooting.",
+      "file": "kubernetes.md",
+      "config": {
+        "beginner": 4,
+        "expert": 5,
+        "master": 6
+      }
+    },
+    {
+      "slug": "vite",
+      "title": "Vite essentials",
+      "description": "The dev server, HMR, env variables, plugins and production builds.",
+      "file": "vite.md",
+      "config": {
+        "beginner": 4,
+        "expert": 5,
+        "master": 6
+      }
+    },
+    {
+      "slug": "react",
+      "title": "React essentials",
+      "description": "Components, hooks, effects, context, performance and React 19.",
+      "file": "react.md",
+      "config": {
+        "beginner": 4,
+        "expert": 5,
+        "master": 6
+      }
+    },
+    {
+      "slug": "pytorch",
+      "title": "Deep learning with PyTorch",
+      "description": "Tensors, autograd, training loops, data loading and model tuning.",
+      "file": "pytorch.md",
+      "config": {
+        "beginner": 4,
+        "expert": 5,
+        "master": 6
+      }
+    },
+    {
+      "slug": "scikit-learn",
+      "title": "Machine learning with scikit-learn",
+      "description": "Estimators, pipelines, validation, metrics and common models.",
+      "file": "scikit-learn.md",
+      "config": {
+        "beginner": 4,
+        "expert": 5,
+        "master": 6
+      }
+    },
+    {
+      "slug": "python",
+      "title": "Python essentials",
+      "description": "Data types, functions, generators, decorators, classes and asyncio.",
+      "file": "python.md",
+      "config": {
+        "beginner": 4,
+        "expert": 5,
+        "master": 6
+      }
+    },
+    {
+      "slug": "postgresql",
+      "title": "PostgreSQL essentials",
+      "description": "Queries, indexes, transactions, MVCC, JSONB and security.",
+      "file": "postgresql.md",
+      "config": {
+        "beginner": 4,
+        "expert": 5,
+        "master": 6
+      }
+    },
+    {
+      "slug": "evnx-cli",
+      "title": "evnx CLI",
+      "description": "Validate, scan and manage .env files with the evnx command-line tool.",
+      "file": "evnx.md",
+      "config": {
+        "beginner": 4,
+        "expert": 5,
+        "master": 6
+      }
+    }
+  ]
+}

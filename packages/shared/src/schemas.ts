@@ -21,6 +21,12 @@ export const ErrorResponse = z
   .object({ error: z.object({ code: z.string(), message: z.string() }) })
   .openapi("Error");
 
+/** Product modules a quiz uses. Leads: CTAs, product hooks, lead capture. Badges and sponsors: Kenly Skills. */
+export const QuizModules = z
+  .object({ leads: z.boolean(), badges: z.boolean(), sponsors: z.boolean() })
+  .openapi("QuizModules");
+export type QuizModules = z.infer<typeof QuizModules>;
+
 export const Cta = z
   .object({
     headline: z.string(),
@@ -47,6 +53,9 @@ export const QuizMeta = z
     pass_mark: z.number().int(),
     turnstile_site_key: z.string().nullable(),
     listed: z.boolean(),
+    modules: QuizModules,
+    /** Seconds per question; 0 means no limit. */
+    seconds_per_question: z.number().int(),
   })
   .openapi("QuizMeta");
 export type QuizMeta = z.infer<typeof QuizMeta>;
@@ -57,6 +66,8 @@ export const StartSessionBody = z
     track: Track,
     turnstile: z.string().max(4096).optional(),
     utm: z.record(z.string().max(64), z.string().max(200)).optional(),
+    /** Double time on a timed quiz, for people who need it. Never shown on the badge. */
+    extra_time: z.boolean().optional(),
   })
   .openapi("StartSessionBody");
 export type StartSessionBody = z.infer<typeof StartSessionBody>;
@@ -71,6 +82,8 @@ export const StartSessionResponse = z
     token: z.string(),
     expires_at: z.string(),
     total: z.number().int(),
+    /** Seconds per question; 0 means no limit. Answers over the limit still count but block a badge. */
+    seconds_per_question: z.number().int(),
     questions: z.array(ServedQuestion),
   })
   .openapi("StartSessionResponse");
@@ -95,9 +108,32 @@ export const MissedQuestion = z
     position: z.number().int(),
     text: z.string(),
     explanation: z.string().nullable(),
-    product_hook: z.string(),
+    /** Only present when the Leads module is on. */
+    product_hook: z.string().nullable(),
   })
   .openapi("MissedQuestion");
+
+/** A sponsored offer. Always shown labelled "Sponsored"; clicks go through Kenly's redirect. */
+export const Recommendation = z
+  .object({
+    offer_id: z.string().uuid(),
+    sponsor_name: z.string(),
+    title: z.string(),
+    body: z.string().nullable(),
+    cta_label: z.string(),
+    click_url: z.string(),
+    /** Set when the offer collects opt-ins: the exact text of the separate box naming the sponsor. */
+    consent_text: z.string().nullable(),
+  })
+  .openapi("Recommendation");
+
+/** Opt in to hear from a sponsor shown on the result screen. Separate from the workspace's own opt-in. */
+export const SponsorLeadBody = z
+  .object({ offer_id: z.string().uuid(), email: z.string().email().max(254), consent: z.literal(true) })
+  .openapi("SponsorLeadBody");
+
+
+export type Recommendation = z.infer<typeof Recommendation>;
 
 export const CompleteResponse = z
   .object({
@@ -110,7 +146,11 @@ export const CompleteResponse = z
     cta: Cta.nullable(),
     missed: z.array(MissedQuestion),
     can_claim_badge: z.boolean(),
-    consent_text: z.string(),
+    /** Null when the Leads module is off: no opt-in form is shown. */
+    consent_text: z.string().nullable(),
+    modules: QuizModules,
+    /** Sponsored offers; empty unless the quiz turns sponsors on. Never affects score or badge. */
+    recommendations: z.array(Recommendation),
   })
   .openapi("CompleteResponse");
 export type CompleteResponse = z.infer<typeof CompleteResponse>;
@@ -124,8 +164,17 @@ export const LeadBody = z
   .openapi("LeadBody");
 
 export const DISPLAY_NAME_RE = /^[\p{L}\p{N} .'-]{1,60}$/u;
+/** Step 1 of claiming a badge: name on the badge and an email to send a one-time code to. */
+export const BadgeCodeBody = z
+  .object({ display_name: z.string().min(1).max(60), email: z.string().email().max(254) })
+  .openapi("BadgeCodeBody");
+export const BadgeCodeResponse = z
+  .object({ expires_at: z.string(), email_hint: z.string() })
+  .openapi("BadgeCodeResponse");
+
+/** Step 2: the six-digit code from the email. */
 export const CertificateClaimBody = z
-  .object({ display_name: z.string().min(1).max(60) })
+  .object({ code: z.string().regex(/^\d{6}$/) })
   .openapi("CertificateClaimBody");
 
 export const CertificateClaimResponse = z
@@ -133,6 +182,21 @@ export const CertificateClaimResponse = z
   .openapi("CertificateClaimResponse");
 
 export const Visibility = z.enum(["unlisted", "public", "private"]).openapi("Visibility");
+export const BadgeExportItem = z
+  .object({
+    code: z.string(),
+    display_name: z.string(),
+    quiz: z.string().nullable(),
+    track: Track,
+    score_pct: z.number().int(),
+    visibility: Visibility,
+    status: z.enum(["valid", "revoked"]),
+    email_verified: z.boolean(),
+    issued_at: z.string(),
+    verify_url: z.string(),
+  })
+  .openapi("BadgeExportItem");
+export const BadgeExportResponse = z.object({ items: z.array(BadgeExportItem) }).openapi("BadgeExportResponse");
 export const CertificatePatchBody = z.object({ visibility: Visibility }).openapi("CertificatePatchBody");
 
 export const VerifyResponse = z
@@ -143,15 +207,38 @@ export const VerifyResponse = z
     tenant_name: z.string().nullable(),
     product_name: z.string().nullable(),
     quiz_title: z.string().nullable(),
-    track: Track.nullable(),
+    track: z.union([Track, z.null()]),
     score_pct: z.number().int().nullable(),
     total_questions: z.number().int().nullable(),
     issued_at: z.string().nullable(),
-    visibility: Visibility.nullable(),
+    visibility: z.union([Visibility, z.null()]),
     revoked_reason: z.string().nullable(),
     image_url: z.string().nullable(),
+    /** The holder confirmed an email address before the badge was issued. */
+    email_verified: z.boolean(),
+    /** The workspace's slug, for a link to its badge wall. */
+    tenant_slug: z.string().nullable(),
+    /** A sponsored offer shown below the record, if the quiz allows one on the verify page. */
+    sponsored: z.union([Recommendation, z.null()]),
   })
   .openapi("VerifyResponse");
+
+export const WallBadge = z
+  .object({
+    code: z.string(),
+    display_name: z.string(),
+    quiz: z.string(),
+    quiz_title: z.string(),
+    track: Track,
+    score_pct: z.number().int(),
+    issued_at: z.string(),
+  })
+  .openapi("WallBadge");
+export type WallBadge = z.infer<typeof WallBadge>;
+export const BadgeWallResponse = z
+  .object({ tenant: z.string(), tenant_name: z.string(), badges: z.array(WallBadge), next_cursor: z.string().nullable() })
+  .openapi("BadgeWallResponse");
+export type BadgeWallResponse = z.infer<typeof BadgeWallResponse>;
 export type VerifyResponse = z.infer<typeof VerifyResponse>;
 
 export const DirectoryEntry = z
@@ -217,6 +304,8 @@ export const SitemapResponse = z
   .object({
     quizzes: z.array(z.object({ tenant: z.string(), quiz: z.string(), updated_at: z.string() })),
     badges: z.array(z.object({ code: z.string(), issued_at: z.string() })),
+    /** Workspaces with at least one public badge: their /wall pages. */
+    walls: z.array(z.object({ tenant: z.string(), updated_at: z.string() })),
   })
   .openapi("SitemapResponse");
 export type SitemapResponse = z.infer<typeof SitemapResponse>;

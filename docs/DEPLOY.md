@@ -1,0 +1,122 @@
+# Deploying Kenly
+
+Dec 17, 2026 · production and staging on Cloudflare (Workers, Pages, Hyperdrive, R2) and Supabase (Postgres and Auth, US East). See plan document 4 for why these services were chosen.
+
+The first deploy takes about 15 minutes with `scripts/deploy-setup.sh`. After that, merging to `main` deploys automatically (`.github/workflows/deploy.yml`).
+
+## 1. Accounts and tools
+
+| You need | Notes |
+|---|---|
+| Cloudflare account with `kenly.dev` added as a zone | Workers paid plan not required |
+| Supabase project in **US East (N. Virginia)** | One for production; another for staging if you want it |
+| Resend account with `kenly.dev` verified | For badge codes, manage links, privacy links and alerts. Without it, emails are only logged. |
+| Cloudflare Turnstile site (optional) | Bot check on quiz start |
+| Tools | Node 20+, pnpm 10, `npx wrangler login`, Supabase CLI, psql, openssl. This project doesn't use the GitHub CLI: push with your username and a personal access token, and set secrets on github.com. |
+
+## 2. Collect the Supabase values
+
+In the Supabase dashboard (**Project Settings**):
+
+| Variable | Where |
+|---|---|
+| `SUPABASE_URL` | API → Project URL |
+| `SUPABASE_POOLER_URL` | **Connect** (top bar) → **Session pooler** (port 5432). Copy it exactly: the host can be `aws-0-…` or `aws-1-…`. Hyperdrive connects here. |
+| `SUPABASE_DB_URL` | The **same** session pooler string. The direct connection (`db.<ref>.supabase.co`) is IPv6-only on the free plan, and GitHub runners and many home networks have no IPv6. |
+| anon key | API → anon public key (for kenly-web, step 6) |
+| `SUPABASE_JWT_SECRET` | Only for projects on the legacy JWT secret; new projects use JWKS and need nothing. |
+
+In **Authentication → URL Configuration**, set Site URL to `https://kenly.dev` and add `https://kenly.dev/app` (and staging URLs) to Redirect URLs.
+
+## 3. DNS
+
+Workers and Pages custom domains create their records when you deploy, as long as the zone is on Cloudflare. After the first deploy, check:
+
+| Host | Serves |
+|---|---|
+| `api.kenly.dev` | Worker `kenly-api` (custom domain in `apps/api/wrangler.toml`) |
+| `cdn.kenly.dev` | Pages project `kenly-cdn`. Add it under Pages → kenly-cdn → Custom domains. |
+| `kenly.dev` | Worker `kenly-web` (from kenly-web's `wrangler.json`) |
+
+For staging, use `api.staging.kenly.dev` and `staging.kenly.dev`.
+
+## 4. Run the setup script (kenly-platform)
+
+```bash
+cd kenly-platform && git switch main && git pull
+export KENLY_ENV=production
+export SUPABASE_URL=https://<ref>.supabase.co
+export SUPABASE_POOLER_URL='postgres://postgres.<ref>:<password>@aws-<n>-us-east-1.pooler.supabase.com:5432/postgres' # evnx:allow connection-string-credentials reason=false-positive
+export SUPABASE_DB_URL="$SUPABASE_POOLER_URL"
+export RESEND_API_KEY=re_...           # strongly recommended
+export ALERT_EMAIL=you@example.com     # signature-mismatch and ceiling alerts
+# KENLY_OWNER_EMAIL: leave unset on the first run (kenly.dev isn't up yet). After you sign up, run
+#   KENLY_DATABASE_URL="$SUPABASE_DB_URL" KENLY_OWNER_EMAIL=you@example.com pnpm seed:kenly
+
+DRY_RUN=1 bash scripts/deploy-setup.sh    # read what it will do
+bash scripts/deploy-setup.sh
+```
+
+The script, step by step:
+
+1. Applies migrations with `supabase db push`.
+2. Creates Hyperdrive `kenly` on the session pooler.
+3. Writes the Hyperdrive id and `SUPABASE_URL` into `apps/api/wrangler.toml`. **Commit this change.**
+4. Deploys the API Worker.
+5. Generates `BADGE_SIGNING_SECRET` (`k1:…`) and `CLIENT_HASH_SECRET` once, and sets the optional secrets you exported.
+6. Creates Pages `kenly-cdn` and deploys the widget.
+7. Creates the R2 bucket `kenly-backups` and a read-only role `kenly_backup`.
+8. Seeds Kenly's own 11 quizzes (`kenly/git-essentials`, `kenly/docker`, …).
+9. Prints the GitHub secrets to add (section 5; add them at github.com → Settings → Secrets and variables → Actions). It also writes the backup URL and passphrase to `.deploy-secrets-production`. That file is git-ignored. Save the passphrase in a password manager, then delete the file.
+10. Smoke-tests `/health` and a seed quiz.
+
+Re-running is safe: existing resources and secrets are kept. `ROTATE=1` replaces the signing secrets; read section 8 first.
+
+## 5. GitHub Actions secrets (kenly-platform)
+
+| Secret | Value |
+|---|---|
+| `CLOUDFLARE_API_TOKEN` | Token with Workers Scripts, Pages, Hyperdrive and R2 edit for the account |
+| `CLOUDFLARE_ACCOUNT_ID` | Cloudflare dashboard sidebar |
+| `SUPABASE_ACCESS_TOKEN` | supabase.com → Account → Access tokens |
+| `SUPABASE_DB_URL` | Session pooler string (same as in step 4) |
+| `BACKUP_DATABASE_URL`, `BACKUP_PASSPHRASE`, `R2_BUCKET` | From the script |
+| `R2_ENDPOINT` | `https://<account-id>.r2.cloudflarestorage.com` |
+| `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY` | R2 → Manage API tokens → object read/write on the bucket |
+| `WEB_REPO_TOKEN` | Fine-grained token for `kenly-web` with contents and pull-requests write; lets the deploy open the API-client PR |
+
+
+**Turn deploys on last.** `deploy.yml` runs only when the repository variable `DEPLOY_ENABLED` is `true`. Until then, pushes to `main` run CI only. After all the secrets above are set, add the variable under **Settings → Secrets and variables → Actions → Variables**.
+
+## 6. Deploy kenly-web
+
+In kenly-web, under **Settings → Secrets and variables → Actions**:
+
+- **Variables:** `VITE_API_URL=https://api.kenly.dev`, `VITE_WEB_URL=https://kenly.dev`, `VITE_WIDGET_URL=https://cdn.kenly.dev/widget.js`, `VITE_SUPABASE_URL`, `VITE_SUPABASE_ANON_KEY`.
+- **Secrets:** `CLOUDFLARE_API_TOKEN`, `CLOUDFLARE_ACCOUNT_ID`.
+
+Run the **Deploy** workflow, or deploy from your machine:
+
+```bash
+cd kenly-web && bun install
+VITE_API_URL=https://api.kenly.dev VITE_WEB_URL=https://kenly.dev VITE_WIDGET_URL=https://cdn.kenly.dev/widget.js \
+VITE_SUPABASE_URL=https://<ref>.supabase.co VITE_SUPABASE_ANON_KEY=<anon> bun run build
+npx wrangler deploy
+```
+
+## 7. Check the deploy
+
+1. `curl https://api.kenly.dev/health` returns `{"ok":true}`.
+2. Open `https://kenly.dev/q/kenly/git-essentials`, pass a track, and claim a badge. The code should arrive by email.
+3. The verify page shows "Valid badge" and "Holder: Email confirmed", and its badge image loads.
+4. Sign up at `https://kenly.dev/app`, create a workspace, and walk through Setup.
+5. Run the **Backup** workflow once by hand, and check that a `.enc` file appears in R2.
+
+## 8. Day-2 notes
+
+- **Pause new attempts:** set `SESSIONS_ENABLED=false` in `wrangler.toml` vars and deploy. Running attempts can still finish.
+- **Moderation:** `MODERATION_DATABASE_URL=$SUPABASE_DB_URL pnpm moderate summary`. Other commands: `offers` and `sponsor-leads <offer>`.
+- **Rotating the badge signing key:** set the new secret as `k2:<hex>` and move the old one into `BADGE_SIGNING_SECRETS_OLD` (`k1:<hex>`), so existing badges still verify. Never just replace it: every badge would show as altered.
+- **Rotating `CLIENT_HASH_SECRET`:** safe at any time. It only resets rate limits and cooldowns.
+- **Restore a backup:** download the `.enc` file, then run `openssl enc -d -aes-256-cbc -pbkdf2 -iter 200000 -in kenly-<date>.dump.enc -out kenly.dump -pass env:BACKUP_PASSPHRASE`, then `pg_restore --no-owner -d <target> kenly.dump`.
+- **Staging:** set `KENLY_ENV=staging` with the staging project's values. Everything gets a `-staging` suffix and the `staging.kenly.dev` hosts.

@@ -34,14 +34,6 @@
       }
     },
     "schemas": {
-      "Track": {
-        "type": "string",
-        "enum": [
-          "Beginner",
-          "Expert",
-          "Master"
-        ]
-      },
       "QuizMeta": {
         "type": "object",
         "properties": {
@@ -109,6 +101,12 @@
           },
           "listed": {
             "type": "boolean"
+          },
+          "modules": {
+            "$ref": "#/components/schemas/QuizModules"
+          },
+          "seconds_per_question": {
+            "type": "integer"
           }
         },
         "required": [
@@ -124,7 +122,36 @@
           "tracks",
           "pass_mark",
           "turnstile_site_key",
-          "listed"
+          "listed",
+          "modules",
+          "seconds_per_question"
+        ]
+      },
+      "Track": {
+        "type": "string",
+        "enum": [
+          "Beginner",
+          "Expert",
+          "Master"
+        ]
+      },
+      "QuizModules": {
+        "type": "object",
+        "properties": {
+          "leads": {
+            "type": "boolean"
+          },
+          "badges": {
+            "type": "boolean"
+          },
+          "sponsors": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "leads",
+          "badges",
+          "sponsors"
         ]
       },
       "Error": {
@@ -148,6 +175,41 @@
         },
         "required": [
           "error"
+        ]
+      },
+      "StartSessionResponse": {
+        "type": "object",
+        "properties": {
+          "session_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "token": {
+            "type": "string"
+          },
+          "expires_at": {
+            "type": "string"
+          },
+          "total": {
+            "type": "integer"
+          },
+          "seconds_per_question": {
+            "type": "integer"
+          },
+          "questions": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ServedQuestion"
+            }
+          }
+        },
+        "required": [
+          "session_id",
+          "token",
+          "expires_at",
+          "total",
+          "seconds_per_question",
+          "questions"
         ]
       },
       "ServedQuestion": {
@@ -176,45 +238,14 @@
           "options"
         ]
       },
-      "StartSessionResponse": {
-        "type": "object",
-        "properties": {
-          "session_id": {
-            "type": "string",
-            "format": "uuid"
-          },
-          "token": {
-            "type": "string"
-          },
-          "expires_at": {
-            "type": "string"
-          },
-          "total": {
-            "type": "integer"
-          },
-          "questions": {
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/ServedQuestion"
-            }
-          }
-        },
-        "required": [
-          "session_id",
-          "token",
-          "expires_at",
-          "total",
-          "questions"
-        ]
-      },
       "StartSessionBody": {
         "type": "object",
         "properties": {
           "quiz": {
             "type": "string",
             "pattern": "^[a-z0-9][a-z0-9-]{1,62}\\/[a-z0-9][a-z0-9-]{1,62}$",
-            "description": "tenant-slug/quiz-slug",
-            "example": "acme/env-mastery"
+            "example": "acme/env-mastery",
+            "description": "tenant-slug/quiz-slug"
           },
           "track": {
             "$ref": "#/components/schemas/Track"
@@ -229,6 +260,9 @@
               "type": "string",
               "maxLength": 200
             }
+          },
+          "extra_time": {
+            "type": "boolean"
           }
         },
         "required": [
@@ -280,6 +314,70 @@
         "required": [
           "position",
           "chosen"
+        ]
+      },
+      "CompleteResponse": {
+        "type": "object",
+        "properties": {
+          "score_pct": {
+            "type": "integer"
+          },
+          "correct": {
+            "type": "integer"
+          },
+          "total": {
+            "type": "integer"
+          },
+          "passed": {
+            "type": "boolean"
+          },
+          "flagged": {
+            "type": "boolean"
+          },
+          "band": {
+            "$ref": "#/components/schemas/Band"
+          },
+          "cta": {
+            "$ref": "#/components/schemas/Cta"
+          },
+          "missed": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/MissedQuestion"
+            }
+          },
+          "can_claim_badge": {
+            "type": "boolean"
+          },
+          "consent_text": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "modules": {
+            "$ref": "#/components/schemas/QuizModules"
+          },
+          "recommendations": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Recommendation"
+            }
+          }
+        },
+        "required": [
+          "score_pct",
+          "correct",
+          "total",
+          "passed",
+          "flagged",
+          "band",
+          "cta",
+          "missed",
+          "can_claim_badge",
+          "consent_text",
+          "modules",
+          "recommendations"
         ]
       },
       "Band": {
@@ -344,7 +442,10 @@
             ]
           },
           "product_hook": {
-            "type": "string"
+            "type": [
+              "string",
+              "null"
+            ]
           }
         },
         "required": [
@@ -354,53 +455,45 @@
           "product_hook"
         ]
       },
-      "CompleteResponse": {
+      "Recommendation": {
         "type": "object",
         "properties": {
-          "score_pct": {
-            "type": "integer"
+          "offer_id": {
+            "type": "string",
+            "format": "uuid"
           },
-          "correct": {
-            "type": "integer"
+          "sponsor_name": {
+            "type": "string"
           },
-          "total": {
-            "type": "integer"
+          "title": {
+            "type": "string"
           },
-          "passed": {
-            "type": "boolean"
+          "body": {
+            "type": [
+              "string",
+              "null"
+            ]
           },
-          "flagged": {
-            "type": "boolean"
+          "cta_label": {
+            "type": "string"
           },
-          "band": {
-            "$ref": "#/components/schemas/Band"
-          },
-          "cta": {
-            "$ref": "#/components/schemas/Cta"
-          },
-          "missed": {
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/MissedQuestion"
-            }
-          },
-          "can_claim_badge": {
-            "type": "boolean"
+          "click_url": {
+            "type": "string"
           },
           "consent_text": {
-            "type": "string"
+            "type": [
+              "string",
+              "null"
+            ]
           }
         },
         "required": [
-          "score_pct",
-          "correct",
-          "total",
-          "passed",
-          "flagged",
-          "band",
-          "cta",
-          "missed",
-          "can_claim_badge",
+          "offer_id",
+          "sponsor_name",
+          "title",
+          "body",
+          "cta_label",
+          "click_url",
           "consent_text"
         ]
       },
@@ -426,6 +519,40 @@
         "required": [
           "email",
           "consent"
+        ]
+      },
+      "BadgeCodeResponse": {
+        "type": "object",
+        "properties": {
+          "expires_at": {
+            "type": "string"
+          },
+          "email_hint": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "expires_at",
+          "email_hint"
+        ]
+      },
+      "BadgeCodeBody": {
+        "type": "object",
+        "properties": {
+          "display_name": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 60
+          },
+          "email": {
+            "type": "string",
+            "maxLength": 254,
+            "format": "email"
+          }
+        },
+        "required": [
+          "display_name",
+          "email"
         ]
       },
       "CertificateClaimResponse": {
@@ -454,25 +581,13 @@
       "CertificateClaimBody": {
         "type": "object",
         "properties": {
-          "display_name": {
+          "code": {
             "type": "string",
-            "minLength": 1,
-            "maxLength": 60
+            "pattern": "^\\d{6}$"
           }
         },
         "required": [
-          "display_name"
-        ]
-      },
-      "Visibility": {
-        "type": [
-          "string",
-          "null"
-        ],
-        "enum": [
-          "unlisted",
-          "public",
-          "private"
+          "code"
         ]
       },
       "VerifyResponse": {
@@ -516,15 +631,12 @@
             ]
           },
           "track": {
-            "allOf": [
+            "anyOf": [
               {
                 "$ref": "#/components/schemas/Track"
               },
               {
-                "type": [
-                  "string",
-                  "null"
-                ]
+                "type": "null"
               }
             ]
           },
@@ -547,7 +659,14 @@
             ]
           },
           "visibility": {
-            "$ref": "#/components/schemas/Visibility"
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Visibility"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "revoked_reason": {
             "type": [
@@ -559,6 +678,25 @@
             "type": [
               "string",
               "null"
+            ]
+          },
+          "email_verified": {
+            "type": "boolean"
+          },
+          "tenant_slug": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "sponsored": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Recommendation"
+              },
+              {
+                "type": "null"
+              }
             ]
           }
         },
@@ -575,21 +713,25 @@
           "issued_at",
           "visibility",
           "revoked_reason",
-          "image_url"
+          "image_url",
+          "email_verified",
+          "tenant_slug",
+          "sponsored"
+        ]
+      },
+      "Visibility": {
+        "type": "string",
+        "enum": [
+          "unlisted",
+          "public",
+          "private"
         ]
       },
       "CertificatePatchBody": {
         "type": "object",
         "properties": {
           "visibility": {
-            "allOf": [
-              {
-                "$ref": "#/components/schemas/Visibility"
-              },
-              {
-                "type": "string"
-              }
-            ]
+            "$ref": "#/components/schemas/Visibility"
           }
         },
         "required": [
@@ -607,6 +749,20 @@
         },
         "required": [
           "reason"
+        ]
+      },
+      "DirectoryResponse": {
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/DirectoryEntry"
+            }
+          }
+        },
+        "required": [
+          "items"
         ]
       },
       "DirectoryEntry": {
@@ -680,18 +836,161 @@
           "published_at"
         ]
       },
-      "DirectoryResponse": {
+      "SponsorLeadBody": {
+        "type": "object",
+        "properties": {
+          "offer_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "email": {
+            "type": "string",
+            "maxLength": 254,
+            "format": "email"
+          },
+          "consent": {
+            "type": "boolean",
+            "enum": [
+              true
+            ]
+          }
+        },
+        "required": [
+          "offer_id",
+          "email",
+          "consent"
+        ]
+      },
+      "BadgeExportResponse": {
         "type": "object",
         "properties": {
           "items": {
             "type": "array",
             "items": {
-              "$ref": "#/components/schemas/DirectoryEntry"
+              "$ref": "#/components/schemas/BadgeExportItem"
             }
           }
         },
         "required": [
           "items"
+        ]
+      },
+      "BadgeExportItem": {
+        "type": "object",
+        "properties": {
+          "code": {
+            "type": "string"
+          },
+          "display_name": {
+            "type": "string"
+          },
+          "quiz": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "track": {
+            "$ref": "#/components/schemas/Track"
+          },
+          "score_pct": {
+            "type": "integer"
+          },
+          "visibility": {
+            "$ref": "#/components/schemas/Visibility"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid",
+              "revoked"
+            ]
+          },
+          "email_verified": {
+            "type": "boolean"
+          },
+          "issued_at": {
+            "type": "string"
+          },
+          "verify_url": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "code",
+          "display_name",
+          "quiz",
+          "track",
+          "score_pct",
+          "visibility",
+          "status",
+          "email_verified",
+          "issued_at",
+          "verify_url"
+        ]
+      },
+      "BadgeWallResponse": {
+        "type": "object",
+        "properties": {
+          "tenant": {
+            "type": "string"
+          },
+          "tenant_name": {
+            "type": "string"
+          },
+          "badges": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/WallBadge"
+            }
+          },
+          "next_cursor": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "tenant",
+          "tenant_name",
+          "badges",
+          "next_cursor"
+        ]
+      },
+      "WallBadge": {
+        "type": "object",
+        "properties": {
+          "code": {
+            "type": "string"
+          },
+          "display_name": {
+            "type": "string"
+          },
+          "quiz": {
+            "type": "string"
+          },
+          "quiz_title": {
+            "type": "string"
+          },
+          "track": {
+            "$ref": "#/components/schemas/Track"
+          },
+          "score_pct": {
+            "type": "integer"
+          },
+          "issued_at": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "code",
+          "display_name",
+          "quiz",
+          "quiz_title",
+          "track",
+          "score_pct",
+          "issued_at"
         ]
       },
       "SitemapResponse": {
@@ -736,11 +1035,30 @@
                 "issued_at"
               ]
             }
+          },
+          "walls": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "tenant": {
+                  "type": "string"
+                },
+                "updated_at": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "tenant",
+                "updated_at"
+              ]
+            }
           }
         },
         "required": [
           "quizzes",
-          "badges"
+          "badges",
+          "walls"
         ]
       },
       "PrivacyRequestBody": {
@@ -811,8 +1129,8 @@
           "quiz": {
             "type": "string",
             "pattern": "^[a-z0-9][a-z0-9-]{1,62}\\/[a-z0-9][a-z0-9-]{1,62}$",
-            "description": "tenant-slug/quiz-slug",
-            "example": "acme/env-mastery"
+            "example": "acme/env-mastery",
+            "description": "tenant-slug/quiz-slug"
           },
           "code": {
             "type": "string",
@@ -857,7 +1175,8 @@
             ],
             "enum": [
               "dns",
-              "meta"
+              "meta",
+              null
             ]
           },
           "token": {
@@ -1233,9 +1552,91 @@
         }
       }
     },
+    "/v1/sessions/{id}/certificate/code": {
+      "post": {
+        "summary": "Email a one-time code to claim a badge",
+        "security": [
+          {
+            "sessionToken": []
+          }
+        ],
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "required": true,
+            "name": "id",
+            "in": "path"
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BadgeCodeBody"
+              }
+            }
+          }
+        },
+        "responses": {
+          "202": {
+            "description": "Code sent",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BadgeCodeResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid name",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not eligible",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Already claimed or held",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many codes",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/v1/sessions/{id}/certificate": {
       "post": {
-        "summary": "Claim a badge",
+        "summary": "Claim a badge with the emailed code",
         "security": [
           {
             "sessionToken": []
@@ -1273,7 +1674,7 @@
             }
           },
           "400": {
-            "description": "Invalid name",
+            "description": "Wrong or expired code",
             "content": {
               "application/json": {
                 "schema": {
@@ -1293,7 +1694,17 @@
             }
           },
           "409": {
-            "description": "Already claimed",
+            "description": "Already claimed or held",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many attempts",
             "content": {
               "application/json": {
                 "schema": {
@@ -1494,6 +1905,208 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/DirectoryResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/sessions/{id}/sponsor-lead": {
+      "post": {
+        "summary": "Opt in to hear from a sponsor shown on the result",
+        "security": [
+          {
+            "sessionToken": []
+          }
+        ],
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "required": true,
+            "name": "id",
+            "in": "path"
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SponsorLeadBody"
+              }
+            }
+          }
+        },
+        "responses": {
+          "204": {
+            "description": "Stored"
+          },
+          "403": {
+            "description": "Offer not shown or not collecting",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Not completed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/badges": {
+      "get": {
+        "summary": "Export badges with an API key (scope badges:read)",
+        "security": [
+          {
+            "apiKey": []
+          }
+        ],
+        "parameters": [
+          {
+            "schema": {
+              "type": "string"
+            },
+            "required": false,
+            "name": "since",
+            "in": "query"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BadgeExportResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Bad key",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/wall/{tenant}": {
+      "get": {
+        "summary": "A workspace's public badges, newest first",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string"
+            },
+            "required": true,
+            "name": "tenant",
+            "in": "path"
+          },
+          {
+            "schema": {
+              "type": "string"
+            },
+            "required": false,
+            "name": "quiz",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string"
+            },
+            "required": false,
+            "name": "cursor",
+            "in": "query"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BadgeWallResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Unknown workspace",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/r/{offer}": {
+      "get": {
+        "summary": "Sponsored click redirect (counts the click, sends no personal data)",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "required": true,
+            "name": "offer",
+            "in": "path"
+          },
+          {
+            "schema": {
+              "type": "string"
+            },
+            "required": true,
+            "name": "t",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "enum": [
+                "result",
+                "verify",
+                "badge_image"
+              ]
+            },
+            "required": true,
+            "name": "p",
+            "in": "query"
+          }
+        ],
+        "responses": {
+          "302": {
+            "description": "Redirect to the offer"
+          },
+          "404": {
+            "description": "Unknown or inactive offer",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
                 }
               }
             }

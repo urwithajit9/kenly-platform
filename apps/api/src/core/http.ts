@@ -29,3 +29,6 @@ export function bearer(c: Context): string | null {
   const m = h.match(/^Bearer\s+(\S+)$/i);
   return m ? m[1]! : null;
 }
+
+/** Cache-Control for edge-cached public responses: one minute in browsers, `seconds` at the edge. */
+export const edgeCache = (seconds: number) => `public, max-age=60, s-maxage=${seconds}`;

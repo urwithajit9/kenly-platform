@@ -6,7 +6,7 @@ const start = { session_id: "11111111-1111-4111-8111-111111111111", token: "kns_
   { position: 0, id: "a", text: "Q one?", options: ["<b>x</b>", "y"] },
   { position: 1, id: "b", text: "Q two?", options: ["p", "q"] },
 ] };
-const complete = { score_pct: 100, correct: 2, total: 2, passed: true, flagged: false, band: "80+", cta: { headline: "Go", body: null, type: "command", label: "Install", value: "npm i env" }, missed: [], can_claim_badge: true, consent_text: "Share with Acme" };
+const complete = { score_pct: 100, correct: 2, total: 2, passed: true, flagged: false, band: "80+", cta: { headline: "Go", body: null, type: "command", label: "Install", value: "npm i env" }, missed: [], can_claim_badge: true, consent_text: "Share with Acme", modules: { leads: true, badges: true, sponsors: false }, recommendations: [] as unknown[] };
 
 const tick = () => new Promise((r) => setTimeout(r, 0));
 let calls: { url: string; body?: unknown; auth?: string }[];
@@ -20,6 +20,9 @@ beforeEach(() => {
     if (url.endsWith("/v1/sessions")) return j(start, 201);
     if (url.includes("/answers")) return j({ correct: true, correct_option: 0, explanation: "Because." });
     if (url.includes("/complete")) return j(complete);
+    if (url.endsWith("/certificate/code")) return j({ expires_at: "", email_hint: "a****@example.com" }, 202);
+    if (url.endsWith("/certificate")) return j({ code: "kn_x", verify_url: "https://kenly.test/verify/kn_x", manage_url: "https://kenly.test/badge/manage#code=kn_x&token=knm_y" }, 201);
+    if (url.endsWith("/sponsor-lead")) return new Response(null, { status: 204 });
     if (url.includes("/beacons")) return new Response(null, { status: 204 });
     return j({ error: { message: "nope" } }, 404);
   });
@@ -63,6 +66,90 @@ describe("<kenly-quiz>", () => {
     expect(events).toEqual(["start", "answer", "answer", "complete"]);
   });
 
+  it("hides the opt-in form when the Leads module is off", async () => {
+    const original = complete.consent_text;
+    (complete as { consent_text: string | null }).consent_text = null;
+    const el = mount();
+    await tick();
+    $(el, '[data-a="start"]').click();
+    await tick(); await tick();
+    for (let q = 0; q < 2; q++) {
+      $(el, '[data-i="0"]').click();
+      $(el, '[data-a="submit"]').click();
+      await tick();
+      $(el, '[data-a="next"]').click();
+      await tick();
+    }
+    expect(el.shadowRoot!.querySelector('form[data-f="lead"]')).toBeNull();
+    expect(el.shadowRoot!.querySelector('form[data-f="claim"]')).toBeTruthy();
+    (complete as { consent_text: string | null }).consent_text = original;
+  });
+
+  it("claims a badge with an emailed code, shows the clock and labels sponsored offers", async () => {
+    const s0 = (start as { seconds_per_question?: number }).seconds_per_question;
+    (start as { seconds_per_question?: number }).seconds_per_question = 90;
+    complete.recommendations = [{ offer_id: "o", sponsor_name: "Acme <Academy>", title: "Env course", body: null, cta_label: "Learn more", click_url: "https://api.test/v1/r/o?p=result&t=x" }];
+    const el = mount();
+    await tick();
+    $(el, '[data-a="start"]').click();
+    await tick(); await tick();
+    expect($(el, ".clock").textContent).toMatch(/1:30 left/);
+    for (let q = 0; q < 2; q++) {
+      $(el, '[data-i="0"]').click();
+      $(el, '[data-a="submit"]').click();
+      await tick();
+      $(el, '[data-a="next"]').click();
+      await tick();
+    }
+    const spon = $(el, ".spon");
+    expect(spon.textContent).toContain("Sponsored · Acme <Academy>");
+    expect(spon.querySelector("a")!.getAttribute("rel")).toContain("sponsored");
+    const f = $(el, 'form[data-f="claim"]') as HTMLFormElement;
+    (f.elements.namedItem("n") as HTMLInputElement).value = "Ada";
+    (f.elements.namedItem("e") as HTMLInputElement).value = "ada@example.com";
+    f.dispatchEvent(new Event("submit"));
+    await tick(); await tick();
+    expect(calls.find((c) => c.url.endsWith("/certificate/code"))!.body).toEqual({ display_name: "Ada", email: "ada@example.com" });
+    const codeForm = $(el, 'form[data-f="code"]') as HTMLFormElement;
+    expect(codeForm.textContent).toContain("a****@example.com");
+    (codeForm.elements.namedItem("k") as HTMLInputElement).value = "123456";
+    codeForm.dispatchEvent(new Event("submit"));
+    await tick(); await tick();
+    expect(calls.find((c) => c.url.endsWith("/certificate"))!.body).toEqual({ code: "123456" });
+    expect(el.shadowRoot!.textContent).toContain("Your badge is ready");
+    (start as { seconds_per_question?: number }).seconds_per_question = s0;
+    complete.recommendations = [];
+  });
+
+  it("asks for extra time before starting and takes a sponsor opt-in in its own box", async () => {
+    (meta as { seconds_per_question?: number }).seconds_per_question = 90;
+    complete.recommendations = [{ offer_id: "o1", sponsor_name: "Acme Academy", title: "Env course", body: null, cta_label: "Learn more", click_url: "https://api.test/v1/r/o1", consent_text: "Share my email with Acme Academy" }];
+    const el = mount();
+    await tick();
+    const extra = $(el, 'input[data-a="extra"]') as HTMLInputElement;
+    expect(extra.closest("label")!.textContent).toContain("180 seconds");
+    extra.click();
+    $(el, '[data-a="start"]').click();
+    await tick(); await tick();
+    expect(calls.find((c) => c.url.endsWith("/v1/sessions"))!.body).toMatchObject({ extra_time: true });
+    for (let q = 0; q < 2; q++) {
+      $(el, '[data-i="0"]').click();
+      $(el, '[data-a="submit"]').click();
+      await tick();
+      $(el, '[data-a="next"]').click();
+      await tick();
+    }
+    const f = $(el, 'form[data-f="spon"]') as HTMLFormElement;
+    expect((f.querySelector("input[type=checkbox]") as HTMLInputElement).checked).toBe(false);
+    (f.elements.namedItem("e") as HTMLInputElement).value = "fan@example.com";
+    f.dispatchEvent(new Event("submit"));
+    await tick(); await tick();
+    expect(calls.find((c) => c.url.endsWith("/sponsor-lead"))!.body).toEqual({ offer_id: "o1", email: "fan@example.com", consent: true });
+    expect($(el, ".spon").textContent).toContain("may contact you");
+    delete (meta as { seconds_per_question?: number }).seconds_per_question;
+    complete.recommendations = [];
+  });
+
   it("accepts configuration as properties, as React 19 sets them", () => {
     const el = document.createElement("kenly-quiz") as HTMLElement & Record<string, string>;
     el.mode = "page";
@@ -76,5 +163,21 @@ describe("<kenly-quiz>", () => {
     const el = mount();
     await tick(); await tick();
     expect($(el, "a").getAttribute("href")).toBe("https://kenly.dev/q/acme/env");
+  });
+
+  it("renders `inline code` from question banks as code, and escapes everything else", async () => {
+    const q0 = (start.questions as { text: string; options: string[] }[])[0]!;
+    const saved = { text: q0.text, options: [...q0.options] };
+    q0.text = "Which command lists `<containers>`?";
+    q0.options = ["`docker ps`", "docker <b>bold</b>"];
+    const el = mount();
+    await tick();
+    $(el, '[data-a="start"]').click();
+    await tick(); await tick();
+    expect($(el, "#qt").innerHTML).toBe("Which command lists <code>&lt;containers&gt;</code>?");
+    const opts = el.shadowRoot!.querySelectorAll(".ot");
+    expect(opts[0]!.innerHTML).toBe("<code>docker ps</code>");
+    expect(opts[1]!.querySelector("b")).toBeNull();
+    Object.assign(q0, saved);
   });
 });

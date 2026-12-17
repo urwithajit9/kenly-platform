@@ -1,7 +1,7 @@
 import { LIMITS } from "@kenly/shared";
 import type { Bindings, Deps } from "../env";
-import { sendEmail } from "../lib/email";
-import { processDue } from "../lib/webhooks";
+import { sendEmail } from "../core/email";
+import { processDue } from "../core/webhooks";
 
 export const CRONS = { everyMinute: "* * * * *", hourly: "0 * * * *", daily: "15 3 * * *" } as const;
 
@@ -44,6 +44,9 @@ export async function runCron(cron: string, env: Bindings, deps: Deps) {
   if (cron === CRONS.daily) {
     const [row] = await sql<{ r: unknown }[]>`select job_retention() as r`;
     const r = row?.r;
+    // Unused badge codes hold an email address: drop them a day after they expire.
+    await sql`delete from badge_claims where expires_at < now() - interval '1 day'`;
+    await sql`delete from sponsor_leads where deleted_at < now() - interval '7 days'`;
     const warned = await ceilingWarnings(env, deps);
     return { retention: r, warned };
   }
