@@ -136,6 +136,13 @@ export class KenlyQuiz extends HTMLElement {
     this.root.querySelectorAll<HTMLElement>("[data-a]").forEach((el) => el.addEventListener("click", (e) => this.act(el.dataset.a!, el, e)));
     this.root.querySelectorAll<HTMLFormElement>("form").forEach((f) => f.addEventListener("submit", (e) => (e.preventDefault(), this.act(f.dataset.f!, f, e))));
     this.root.querySelector<HTMLElement>(".opts")?.addEventListener("keydown", (e) => this.keys(e));
+    // The six-digit code claims as soon as it is complete (typed, pasted or filled from the SMS/email bar).
+    const codeIn = this.root.querySelector<HTMLInputElement>('form[data-f="code"] input[name="k"]');
+    codeIn?.addEventListener("input", () => {
+      const v = codeIn.value.replace(/\D/g, "").slice(0, 6);
+      if (v !== codeIn.value) codeIn.value = v;
+      if (v.length === 6 && !this.busy) codeIn.form?.requestSubmit();
+    });
     if (this.open) this.root.addEventListener("keydown", this.onEsc);
     (this.root.querySelector<HTMLElement>("[data-focus]") ?? (this.open ? this.root.querySelector<HTMLElement>(".sheet .card") : null))?.focus();
   }

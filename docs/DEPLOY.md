@@ -62,7 +62,7 @@ The script, step by step:
 0. **Preflight** (read-only, also in a dry run). Checks the tools (git, curl, openssl, Node 20+, pnpm 10+, psql, Supabase CLI, dig), the branch and uncommitted changes, `wrangler` and `supabase` logins and kenly.dev's Cloudflare nameservers, the Supabase URL and session pooler string (same project, port 5432, no `[YOUR-PASSWORD]`) and a test connection, and the Resend key with kenly.dev's DKIM and DMARC records. Each problem prints a `fix:` line. If anything is NEEDED, the script stops before changing anything.
 
 1. Applies migrations with `supabase db push`.
-2. Creates Hyperdrive `kenly` on the session pooler.
+2. Creates Hyperdrive `kenly` on the session pooler, with query caching off (cached reads can be up to 60 s old after a write, and Kenly reads its own writes: a finished quiz looked unfinished when claiming the badge).
 3. Writes the Hyperdrive id, `SUPABASE_URL` and `PNG_RENDER_URL` into `apps/api/wrangler.toml`. **Commit this change.**
    - 3b. Creates the R2 bucket `kenly-badge-images` and deploys the Edge Function `badge-png` (`supabase/functions/badge-png`).
 4. Deploys the API Worker.

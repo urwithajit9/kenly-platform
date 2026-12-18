@@ -146,12 +146,16 @@ HD_ID=""
 if [ "$DRY" != 1 ]; then
   HD_ID=$("${WRANGLER[@]}" hyperdrive list 2>/dev/null | awk -v n="$HD_NAME" '$0 ~ n {for (i=1;i<=NF;i++) if ($i ~ /^[0-9a-f]{32}$/) print $i}' | head -1)
   if [ -z "$HD_ID" ]; then
-    HD_ID=$("${WRANGLER[@]}" hyperdrive create "$HD_NAME" --connection-string="$SUPABASE_POOLER_URL" | grep -oE '[0-9a-f]{32}' | head -1)
+    HD_ID=$("${WRANGLER[@]}" hyperdrive create "$HD_NAME" --connection-string="$SUPABASE_POOLER_URL" --caching-disabled | grep -oE '[0-9a-f]{32}' | head -1)
+  else
+    # Query caching would serve reads up to 60 s old after a write (a finished quiz still looked
+    # unfinished when claiming the badge). Kenly reads its own writes everywhere, so it stays off.
+    "${WRANGLER[@]}" hyperdrive update "$HD_ID" --caching-disabled >/dev/null && echo "  query caching off"
   fi
   [ -n "$HD_ID" ] || { echo "Could not create or find Hyperdrive $HD_NAME"; exit 1; }
   echo "  id: $HD_ID"
 else
-  echo "  $ wrangler hyperdrive create $HD_NAME --connection-string=<pooler url>"
+  echo "  $ wrangler hyperdrive create $HD_NAME --connection-string=<pooler url> --caching-disabled"
 fi
 
 say "3. Fill wrangler.toml for $ENV_NAME"
