@@ -30,6 +30,11 @@ export class KenlyQuiz extends HTMLElement {
   /** When the clock for the current question started: the previous answer, or the start. */
   private clockFrom = 0;
   private tick?: ReturnType<typeof setInterval>;
+  /** Auto-advance after an answer: the timer and how long it runs. "Stay on this question" stops it. */
+  private advance?: ReturnType<typeof setTimeout>;
+  private advanceMs = 0;
+  /** Option that holds keyboard focus (roving tabindex); arrows move it, Enter or 1-9 answer. */
+  private focusIdx = 0;
   private claimHint?: string;
   private claimName = "";
   private claimEmail = "";
@@ -130,8 +135,7 @@ export class KenlyQuiz extends HTMLElement {
     this.root.innerHTML = `<style>${CSS}</style>${html}<slot></slot>`;
     this.root.querySelectorAll<HTMLElement>("[data-a]").forEach((el) => el.addEventListener("click", (e) => this.act(el.dataset.a!, el, e)));
     this.root.querySelectorAll<HTMLFormElement>("form").forEach((f) => f.addEventListener("submit", (e) => (e.preventDefault(), this.act(f.dataset.f!, f, e))));
-    const radios = this.root.querySelector<HTMLElement>("[role=radiogroup]");
-    radios?.addEventListener("keydown", (e) => this.keys(e));
+    this.root.querySelector<HTMLElement>(".opts")?.addEventListener("keydown", (e) => this.keys(e));
     if (this.open) this.root.addEventListener("keydown", this.onEsc);
     (this.root.querySelector<HTMLElement>("[data-focus]") ?? (this.open ? this.root.querySelector<HTMLElement>(".sheet .card") : null))?.focus();
   }
@@ -142,14 +146,18 @@ export class KenlyQuiz extends HTMLElement {
 
   private keys(e: KeyboardEvent) {
     const n = this.s?.questions[this.i]?.options.length ?? 0;
-    if (!n || this.verdict) return;
+    if (!n || this.verdict || this.busy) return;
     if (["ArrowDown", "ArrowRight", "ArrowUp", "ArrowLeft"].includes(e.key)) {
+      // Arrows only move focus; answering takes Enter, Space, a click or a number key.
       e.preventDefault();
       const d = e.key === "ArrowDown" || e.key === "ArrowRight" ? 1 : -1;
-      this.picked = ((this.picked ?? (d > 0 ? -1 : 0)) + d + n) % n;
-      this.render();
-      this.root.querySelector<HTMLElement>(`[data-i="${this.picked}"]`)?.focus();
-    } else if (e.key === "Enter" && this.picked !== null) void this.act("submit", e.target as HTMLElement, e);
+      this.focusIdx = (this.focusIdx + d + n) % n;
+      this.root.querySelectorAll<HTMLElement>(".opts .opt").forEach((b, k) => (b.tabIndex = k === this.focusIdx ? 0 : -1));
+      this.root.querySelector<HTMLElement>(`[data-i="${this.focusIdx}"]`)?.focus();
+    } else if (/^[1-9]$/.test(e.key) && Number(e.key) <= n) {
+      e.preventDefault();
+      void this.answer(Number(e.key) - 1);
+    }
   }
 
   /** Seconds left on the current question's clock, or null when the quiz has no limit. */
@@ -175,6 +183,16 @@ export class KenlyQuiz extends HTMLElement {
   }
   disconnectedCallback() {
     clearInterval(this.tick);
+    clearTimeout(this.advance);
+  }
+
+  /** Reading time before moving on: 3 s, plus a little for long explanations, at most 8 s. */
+  private readMs(explanation: string) {
+    return Math.min(8000, Math.max(3000, 1500 + explanation.length * 30));
+  }
+  private stopAdvance() {
+    clearTimeout(this.advance);
+    this.advance = undefined;
   }
 
   private render() {
@@ -205,18 +223,20 @@ export class KenlyQuiz extends HTMLElement {
       .map((o, k) => {
         const state = v ? (k === v.correct_option ? " ok" : k === this.picked ? " bad" : "") : k === this.picked ? " sel" : "";
         const mark = v && k === v.correct_option ? `<span class="mk">✓ Correct</span>` : v && k === this.picked ? `<span class="mk">✗ Your answer</span>` : "";
-        return `<button class="opt${state}" role="radio" aria-checked="${k === this.picked}" data-a="pick" data-i="${k}" tabindex="${(this.picked ?? 0) === k ? 0 : -1}" ${v ? "disabled" : ""}><span class="ot">${md(o)}</span>${mark}</button>`;
+        return `<button class="opt${state}" data-a="pick" data-i="${k}" tabindex="${this.focusIdx === k ? 0 : -1}" ${v || this.busy ? "disabled" : ""}><span class="ot">${md(o)}</span>${mark}</button>`;
       })
       .join("");
     return (
       `<div class="bar" role="progressbar" aria-valuemin="0" aria-valuemax="${total}" aria-valuenow="${this.i}" aria-label="Progress"><i style="width:${(this.i / total) * 100}%"></i></div>` +
       `<p class="muted">Question ${this.i + 1} of ${total}${this.s!.seconds_per_question ? ` · <span class="clock" role="timer">${esc(this.clockText())}</span>` : ""}</p><h3 id="qt" class="qt" tabindex="-1" ${v ? "" : "data-focus"}>${md(q.text)}</h3>` +
-      `<div role="radiogroup" aria-labelledby="qt">${opts}</div>` +
+      `<div class="opts" role="group" aria-labelledby="qt">${opts}</div>` +
+      (v ? "" : `<p class="tiny">Tap an answer to submit it${this.busy ? "…" : "."}</p>`) +
       `<div aria-live="polite">${v ? `<p class="${v.correct ? "good" : "warn"}" tabindex="-1" data-focus><b>${v.correct ? "✓ Correct." : "✗ Not quite."}</b> ${md(v.explanation)}</p>` : ""}</div>` +
       `<p class="err" role="alert"></p>` +
       (v
-        ? `<button class="btn primary" data-a="next">${this.i + 1 < total ? "Next question" : "See my result"}</button>`
-        : `<button class="btn primary" data-a="submit" ${this.picked === null || this.busy ? "disabled" : ""}>Submit answer</button>`)
+        ? `<div class="nav"><button class="btn primary go" data-a="next">${this.advance ? `<i class="fill" style="animation-duration:${this.advanceMs}ms"></i>` : ""}<span>${this.i + 1 < total ? "Next question" : "See my result"}</span></button>` +
+          (this.advance ? `<button class="btn link" data-a="pause">Stay on this question</button>` : "") + `</div>`
+        : "")
     );
   }
 
@@ -318,11 +338,12 @@ export class KenlyQuiz extends HTMLElement {
         this.sponsorDone.add(f.dataset.o!);
         this.busy = false;
         this.render();
-      } else if (a === "pick") (this.picked = Number(el.dataset.i)), this.render();
-      else if (a === "submit") await this.submit();
+      } else if (a === "pick") await this.answer(Number(el.dataset.i));
+      else if (a === "pause") this.stopAdvance(), this.render();
       else if (a === "next") {
+        this.stopAdvance();
         if (this.i + 1 < this.s!.total) {
-          Object.assign(this, { i: this.i + 1, picked: null, verdict: undefined, shownAt: Date.now() });
+          Object.assign(this, { i: this.i + 1, picked: null, verdict: undefined, shownAt: Date.now(), focusIdx: 0 });
           this.render();
         } else {
           this.busy = true;
@@ -368,6 +389,7 @@ export class KenlyQuiz extends HTMLElement {
         this.render();
       } else if (a === "restart") {
         clearInterval(this.tick);
+        this.stopAdvance();
         Object.assign(this, { s: undefined, result: undefined, badgeHtml: undefined, leadDone: false, busy: false, claimHint: undefined, sponsorDone: new Set() });
         this.render();
       }
@@ -378,18 +400,26 @@ export class KenlyQuiz extends HTMLElement {
     }
   }
 
-  private async submit() {
+  /** One tap answers: the choice is sent at once, the verdict shows, and the next question follows. */
+  private async answer(k: number) {
     const q = this.s?.questions[this.i];
-    if (!q || this.picked === null || this.busy) return;
-    this.busy = true;
+    if (!q || this.verdict || this.busy) return;
+    Object.assign(this, { picked: k, focusIdx: k, busy: true });
+    this.render();
     try {
-      this.verdict = await this.call<AnswerResponse>(`/v1/sessions/${this.s!.session_id}/answers`, { position: q.position, chosen: this.picked, ms: Date.now() - this.shownAt });
+      this.verdict = await this.call<AnswerResponse>(`/v1/sessions/${this.s!.session_id}/answers`, { position: q.position, chosen: k, ms: Date.now() - this.shownAt });
       // The server times each answer from the previous one, so the next question's clock starts now.
       this.clockFrom = Date.now();
       this.emit("answer", { position: q.position, correct: this.verdict.correct });
-    } finally {
-      this.busy = false;
+    } catch (x) {
+      Object.assign(this, { picked: null, busy: false });
+      this.render();
+      this.err((x as Error).message);
+      return;
     }
+    this.busy = false;
+    this.advanceMs = this.readMs(this.verdict.explanation ?? "");
+    this.advance = setTimeout(() => void this.act("next", this, new Event("auto")), this.advanceMs);
     this.render();
   }
 }
