@@ -27,9 +27,9 @@
       "description": "How to configure apps safely, from .env basics to leaked-secret response.",
       "file": "env-secrets.md",
       "config": {
-        "beginner": 4,
-        "expert": 5,
-        "master": 6
+        "beginner": 5,
+        "expert": 8,
+        "master": 10
       }
     },
     {
@@ -126,9 +126,9 @@
       "description": "Validate, scan and manage .env files with the evnx command-line tool.",
       "file": "evnx.md",
       "config": {
-        "beginner": 4,
-        "expert": 5,
-        "master": 6
+        "beginner": 5,
+        "expert": 8,
+        "master": 10
       }
     }
   ]
