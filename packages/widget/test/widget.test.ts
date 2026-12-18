@@ -141,8 +141,13 @@ describe("<kenly-quiz>", () => {
     expect(calls.find((c) => c.url.endsWith("/certificate/code"))!.body).toEqual({ display_name: "Ada", email: "ada@example.com" });
     const codeForm = $(el, 'form[data-f="code"]') as HTMLFormElement;
     expect(codeForm.textContent).toContain("a****@example.com");
-    (codeForm.elements.namedItem("k") as HTMLInputElement).value = "123456";
-    codeForm.dispatchEvent(new Event("submit"));
+    // Pasting the code claims right away; spaces and dashes are dropped, no button press needed.
+    const k = codeForm.elements.namedItem("k") as HTMLInputElement;
+    k.value = "123 45";
+    k.dispatchEvent(new Event("input"));
+    expect(calls.some((c) => c.url.endsWith("/certificate"))).toBe(false);
+    k.value = "123-456";
+    k.dispatchEvent(new Event("input"));
     await tick(); await tick();
     expect(calls.find((c) => c.url.endsWith("/certificate"))!.body).toEqual({ code: "123456" });
     expect(el.shadowRoot!.textContent).toContain("Your badge is ready");
