@@ -12,6 +12,20 @@ export const Band = z.enum(["<60", "60-79", "80+"]).openapi("Band");
 export type Band = z.infer<typeof Band>;
 
 const slug = z.string().regex(/^[a-z0-9][a-z0-9-]{1,62}$/);
+export const TenantSlug = z.string().regex(/^[a-z0-9][a-z0-9-]{1,62}$/).openapi({ example: "evnx" });
+
+/** The host of an attempt, as accepted by the API. */
+export const HostInfo = z
+  .object({
+    name: z.string(),
+    /** Shown on the badge as "taken on <domain>". */
+    domain: z.string(),
+    /** Validated "Back to …" address, or null. */
+    return_url: z.string().nullable(),
+  })
+  .openapi("HostInfo");
+export type HostInfo = z.infer<typeof HostInfo>;
+
 export const QuizRef = z
   .string()
   .regex(/^[a-z0-9][a-z0-9-]{1,62}\/[a-z0-9][a-z0-9-]{1,62}$/)
@@ -68,6 +82,11 @@ export const StartSessionBody = z
     utm: z.record(z.string().max(64), z.string().max(200)).optional(),
     /** Double time on a timed quiz, for people who need it. Never shown on the badge. */
     extra_time: z.boolean().optional(),
+    /** The workspace hosting this attempt on its own site (plan 6). Used only when the page's
+     *  origin, or return_url on kenly.dev's hosted page, is one of the host's allowed domains. */
+    host: TenantSlug.optional(),
+    /** Hosted page only: where "Back to …" leads. Must be on one of the host's domains. */
+    return_url: z.string().url().max(500).optional(),
   })
   .openapi("StartSessionBody");
 export type StartSessionBody = z.infer<typeof StartSessionBody>;
@@ -85,6 +104,8 @@ export const StartSessionResponse = z
     /** Seconds per question; 0 means no limit. Answers over the limit still count but block a badge. */
     seconds_per_question: z.number().int(),
     questions: z.array(ServedQuestion),
+    /** Null unless a host was given and accepted. */
+    host: HostInfo.nullable(),
   })
   .openapi("StartSessionResponse");
 export type StartSessionResponse = z.infer<typeof StartSessionResponse>;
@@ -135,6 +156,13 @@ export const SponsorLeadBody = z
 
 export type Recommendation = z.infer<typeof Recommendation>;
 
+/** What a host adds to the result: its own card ("Recommended by evnx.dev") and next badges. */
+export const HostResult = HostInfo.extend({
+  recommendation: Cta.nullable(),
+  next: z.array(z.object({ quiz: QuizRef, title: z.string() })),
+}).openapi("HostResult");
+export type HostResult = z.infer<typeof HostResult>;
+
 export const CompleteResponse = z
   .object({
     score_pct: z.number().int(),
@@ -151,6 +179,8 @@ export const CompleteResponse = z
     modules: QuizModules,
     /** Sponsored offers; empty unless the quiz turns sponsors on. Never affects score or badge. */
     recommendations: z.array(Recommendation),
+    /** Set when the attempt ran on a host's site. */
+    host: HostResult.nullable(),
   })
   .openapi("CompleteResponse");
 export type CompleteResponse = z.infer<typeof CompleteResponse>;
@@ -218,6 +248,8 @@ export const VerifyResponse = z
     email_verified: z.boolean(),
     /** The workspace's slug, for a link to its badge wall. */
     tenant_slug: z.string().nullable(),
+    /** The site the quiz was taken on when a host ran it ("taken on evnx.dev"), else null. */
+    host_domain: z.string().nullable(),
     /** A sponsored offer shown below the record, if the quiz allows one on the verify page. */
     sponsored: z.union([Recommendation, z.null()]),
   })
@@ -269,7 +301,7 @@ export const PrivacyConfirmResponse = z
 
 export const BeaconBody = z
   .object({
-    name: z.enum(["quiz_view", "cta_click", "cert_share"]),
+    name: z.enum(["quiz_view", "cta_click", "cert_share", "host_click"]),
     quiz: QuizRef.optional(),
     code: z.string().max(40).optional(),
     session_id: z.string().uuid().optional(),

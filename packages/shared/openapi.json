@@ -177,6 +177,28 @@
           "error"
         ]
       },
+      "HostInfo": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "domain": {
+            "type": "string"
+          },
+          "return_url": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "name",
+          "domain",
+          "return_url"
+        ]
+      },
       "StartSessionResponse": {
         "type": "object",
         "properties": {
@@ -201,6 +223,19 @@
             "items": {
               "$ref": "#/components/schemas/ServedQuestion"
             }
+          },
+          "host": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/HostInfo"
+              },
+              {
+                "type": [
+                  "object",
+                  "null"
+                ]
+              }
+            ]
           }
         },
         "required": [
@@ -209,7 +244,8 @@
           "expires_at",
           "total",
           "seconds_per_question",
-          "questions"
+          "questions",
+          "host"
         ]
       },
       "ServedQuestion": {
@@ -263,6 +299,16 @@
           },
           "extra_time": {
             "type": "boolean"
+          },
+          "host": {
+            "type": "string",
+            "pattern": "^[a-z0-9][a-z0-9-]{1,62}$",
+            "example": "evnx"
+          },
+          "return_url": {
+            "type": "string",
+            "maxLength": 500,
+            "format": "uri"
           }
         },
         "required": [
@@ -363,6 +409,9 @@
             "items": {
               "$ref": "#/components/schemas/Recommendation"
             }
+          },
+          "host": {
+            "$ref": "#/components/schemas/HostResult"
           }
         },
         "required": [
@@ -377,7 +426,8 @@
           "can_claim_badge",
           "consent_text",
           "modules",
-          "recommendations"
+          "recommendations",
+          "host"
         ]
       },
       "Band": {
@@ -495,6 +545,49 @@
           "cta_label",
           "click_url",
           "consent_text"
+        ]
+      },
+      "HostResult": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/HostInfo"
+          },
+          {
+            "type": [
+              "object",
+              "null"
+            ],
+            "properties": {
+              "recommendation": {
+                "$ref": "#/components/schemas/Cta"
+              },
+              "next": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "quiz": {
+                      "type": "string",
+                      "pattern": "^[a-z0-9][a-z0-9-]{1,62}\\/[a-z0-9][a-z0-9-]{1,62}$",
+                      "example": "acme/env-mastery",
+                      "description": "tenant-slug/quiz-slug"
+                    },
+                    "title": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "quiz",
+                    "title"
+                  ]
+                }
+              }
+            },
+            "required": [
+              "recommendation",
+              "next"
+            ]
+          }
         ]
       },
       "LeadBody": {
@@ -689,6 +782,12 @@
               "null"
             ]
           },
+          "host_domain": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "sponsored": {
             "anyOf": [
               {
@@ -716,6 +815,7 @@
           "image_url",
           "email_verified",
           "tenant_slug",
+          "host_domain",
           "sponsored"
         ]
       },
@@ -1123,7 +1223,8 @@
             "enum": [
               "quiz_view",
               "cta_click",
-              "cert_share"
+              "cert_share",
+              "host_click"
             ]
           },
           "quiz": {
@@ -1295,6 +1396,59 @@
           },
           "404": {
             "description": "Not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/hosts/{host}": {
+      "get": {
+        "summary": "Check a host link for Kenly's hosted quiz page",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string"
+            },
+            "required": true,
+            "name": "host",
+            "in": "path"
+          },
+          {
+            "schema": {
+              "type": "string"
+            },
+            "required": true,
+            "name": "quiz",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string"
+            },
+            "required": false,
+            "name": "return",
+            "in": "query"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HostInfo"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Host, quiz or return address not accepted",
             "content": {
               "application/json": {
                 "schema": {

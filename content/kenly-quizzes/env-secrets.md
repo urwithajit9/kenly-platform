@@ -1,4 +1,4 @@
-<!-- Kenly seed quiz: Environment files and secrets. Tracks: Beginner 4, Expert 5, Master 6 (pools 12/15/18). -->
+<!-- Kenly seed quiz: Environment files and secrets. Tracks: Beginner 5, Expert 8, Master 10 per attempt (pools 15/24/30). -->
 
 ## [Beginner] env-b01
 What is a `.env` file usually used for?
@@ -404,3 +404,219 @@ A library logs its full configuration object at startup. What is the safest fix?
 - [ ] Only run it in production
 > Explanation: redaction prevents future leaks; rotation handles the ones that already happened.
 > Topics: secrets, logging
+
+## [Beginner] env-b13
+Why keep an API key in an environment variable instead of writing it in the source code?
+- [x] The key stays out of the repository, and each environment (laptop, staging, production) can use its own
+- [ ] Environment variables encrypt the key automatically
+- [ ] Code that reads environment variables runs faster
+- [ ] Git refuses to commit files that contain API keys
+> Explanation: config that varies between deploys, credentials above all, belongs outside the code. Environment variables are not encrypted; they just keep the value out of the codebase. Reference: https://12factor.net/config
+> Topics: env, basics
+
+## [Beginner] env-b14
+Which name follows the usual convention for an environment variable?
+- [x] `DATABASE_URL`
+- [ ] `databaseUrl`
+- [ ] `database-url`
+- [ ] `Database Url`
+> Explanation: environment variable names are conventionally UPPER_SNAKE_CASE. Hyphens and spaces are not valid in names most shells can export.
+> Topics: env, basics
+
+## [Beginner] env-b15
+A value contains a space, for example a greeting. How is it usually written in a `.env` file?
+- [x] `GREETING="hello world"`
+- [ ] `GREETING=hello world` (dotenv files never need quotes)
+- [ ] `GREETING=hello_world`, because values cannot contain spaces
+- [ ] `"GREETING"=hello world`
+> Explanation: quoting the value keeps it as one string in dotenv loaders and shells; an unquoted space is read differently by different tools.
+> Topics: env, syntax
+
+## [Expert] env-e16
+`.env` was committed last month. Today you add `.env` to `.gitignore`. What happens to the committed file?
+- [x] Git keeps tracking it: you must untrack it (`git rm --cached .env`) and rotate the secrets it held
+- [ ] Git deletes it from the repository and from history
+- [ ] Git stops tracking it from the next commit on
+- [ ] Nothing needs to be done, because `.gitignore` also hides it from people who clone the repository
+> Explanation: `.gitignore` only affects untracked files. A tracked file stays tracked, and its old contents stay in history, so the secrets must be rotated. Reference: https://git-scm.com/docs/gitignore
+> Topics: git, secrets
+
+## [Expert] env-e17
+`.env` contains `DB_URL=postgres://${DB_HOST}/app`. Will every loader replace `${DB_HOST}` with its value?
+- [x] No: some loaders expand references (for example python-dotenv and Docker Compose); Node's `dotenv` needs `dotenv-expand` for it
+- [ ] Yes, `${VAR}` expansion is part of every dotenv format
+- [ ] No loader expands references; the value is always the literal text
+- [ ] Only when the file is named `.env.local`
+> Explanation: there is no single dotenv standard. Expansion is a feature of particular loaders, so a file that relies on it can behave differently in another tool.
+> Topics: env, syntax
+
+## [Expert] env-e18
+A pull request comes from a fork of your public repository. Why can its GitHub Actions workflow not read your repository secrets?
+- [x] GitHub does not pass repository secrets to workflows triggered by pull requests from forks, so untrusted code cannot read them
+- [ ] Secrets are only available on Fridays and release branches
+- [ ] Fork pull requests run without any environment variables at all
+- [ ] The secrets are passed, but GitHub hides them in the log
+> Explanation: workflows from forked pull requests run without the base repository's secrets (except a read-only GITHUB_TOKEN), because the code in the pull request is untrusted. Reference: https://docs.github.com/en/actions/security-guides/using-secrets-in-github-actions
+> Topics: ci, secrets
+
+## [Expert] env-e19
+A Docker build needs a private registry token. What does `RUN --mount=type=secret,id=npmrc ...` give you?
+- [x] The secret is available only while that RUN step runs, and is not stored in any image layer
+- [ ] The secret is baked into the final image, but encrypted
+- [ ] The secret becomes an environment variable in the running container
+- [ ] The secret is uploaded to the registry with the image
+> Explanation: build secrets are mounted for one instruction and never written into a layer, unlike ARG or ENV. Reference: https://docs.docker.com/build/building/secrets/
+> Topics: docker, secrets
+
+## [Expert] env-e20
+A Dockerfile has `COPY . .` and the project folder holds a filled-in `.env`. What prevents the secrets from ending up in the image?
+- [x] Listing `.env` in `.dockerignore`
+- [ ] Listing `.env` in `.gitignore`
+- [ ] Nothing is needed; Docker never copies dotfiles
+- [ ] Adding `ENV` lines after the COPY
+> Explanation: the build context is decided by `.dockerignore`, not `.gitignore`. Without it, `COPY . .` copies `.env` into a layer anyone with the image can read. Reference: https://docs.docker.com/build/concepts/context/#dockerignore-files
+> Topics: docker, secrets
+
+## [Expert] env-e21
+What does GitHub's secret scanning push protection do?
+- [x] It blocks a push that contains a supported secret before the secret reaches the repository
+- [ ] It deletes secrets from the repository's history once a week
+- [ ] It encrypts every `.env` file that is pushed
+- [ ] It rotates leaked secrets automatically with the provider
+> Explanation: push protection checks pushes for known secret formats and refuses them unless the person bypasses it, which stops the leak instead of reporting it afterwards. Reference: https://docs.github.com/en/code-security/secret-scanning
+> Topics: git, scanning
+
+## [Expert] env-e22
+In Vite and Next.js projects, what is `.env.local` normally for?
+- [x] Settings for your own machine, which git ignores and which take priority over `.env`
+- [ ] Production secrets that are committed with the project
+- [ ] A backup copy of `.env` that the framework writes
+- [ ] Variables that are exposed to the browser
+> Explanation: both frameworks load `.env.local` after `.env` so local values win, and their templates git-ignore it. References: https://vite.dev/guide/env-and-mode and https://nextjs.org/docs/app/guides/environment-variables
+> Topics: env, frameworks
+
+## [Expert] env-e23
+What should `.env.example` contain for a secret such as `STRIPE_SECRET_KEY`?
+- [x] The name with an empty value or an obvious placeholder, and a comment saying where to get a real key
+- [ ] A real test-mode key, because test keys are harmless
+- [ ] The production key, so new developers can start at once
+- [ ] Nothing: secrets should not be listed in the template at all
+> Explanation: the template documents which names exist without holding any credential; even test keys belong to an account and can be abused.
+> Topics: env, templates
+
+## [Expert] env-e24
+Several services share one database password. Why is one credential per service better?
+- [x] One service's credential can be revoked or rotated without breaking the others, and access can be traced to a service
+- [ ] Databases allow only one connection per password
+- [ ] Shared passwords expire faster
+- [ ] It makes backups smaller
+> Explanation: separate credentials limit what one leak exposes and make rotation and auditing possible service by service. Reference: https://cheatsheetseries.owasp.org/cheatsheets/Secrets_Management_Cheat_Sheet.html
+> Topics: secrets, access
+
+## [Master] env-m19
+On Linux, which other processes can read a running program's environment variables through `/proc/<pid>/environ`?
+- [x] Processes running as the same user, and root
+- [ ] No other process; the kernel hides them completely
+- [ ] Every user on the machine
+- [ ] Only the program's parent shell, and only before the program starts
+> Explanation: the environment of a process is readable by its owner and by root. That is one reason very sensitive secrets are often read from files with tight permissions instead.
+> Topics: secrets, linux
+
+## [Master] env-m20
+Your app starts a third-party command-line tool as a child process. What happens to the app's environment variables by default?
+- [x] The child process inherits all of them, secrets included, unless you pass it a filtered environment
+- [ ] The child process starts with an empty environment
+- [ ] Only variables whose names start with `PUBLIC_` are passed
+- [ ] The operating system strips anything that looks like a secret
+> Explanation: child processes inherit the parent's environment. Pass only what the tool needs (for example the env option of a spawn call) to avoid handing it every secret.
+> Topics: secrets, processes
+
+## [Master] env-m21
+A Kubernetes Secret is changed. A pod uses it both as a mounted volume and as an environment variable. What does the running pod see?
+- [x] The mounted files are updated after a short delay; the environment variable keeps the old value until the pod restarts
+- [ ] Both update immediately
+- [ ] Neither updates until the pod restarts
+- [ ] The environment variable updates; the mounted files do not
+> Explanation: kubelet refreshes Secret volumes (not subPath mounts), but environment variables are set once when the container starts. Reference: https://kubernetes.io/docs/concepts/configuration/secret/
+> Topics: kubernetes, secrets
+
+## [Master] env-m22
+A secret manager rotates the database password every 30 days. Your app reads the password once at startup. What goes wrong after rotation, and what is the usual fix?
+- [x] New connections fail with the old password; the app should re-fetch the secret on authentication failure, or rotation should keep the old credential valid for an overlap period
+- [ ] Nothing: rotation updates the password inside running processes
+- [ ] The database keeps both passwords forever, so nothing changes
+- [ ] The app crashes immediately at the moment of rotation
+> Explanation: a cached secret goes stale. Re-reading on failure, or rotating with two valid credentials for a while, keeps the app working. Reference: https://cheatsheetseries.owasp.org/cheatsheets/Secrets_Management_Cheat_Sheet.html
+> Topics: secrets, rotation
+
+## [Master] env-m23
+A config file stores a token as base64 "so nobody can read it". What is true?
+- [x] Base64 is an encoding, not encryption: anyone can decode it, so it gives no protection
+- [ ] Base64 with padding is as strong as AES-128
+- [ ] Base64 protects the value as long as the file name is secret
+- [ ] Secret scanners cannot detect base64 values, so it is safe to commit
+> Explanation: base64 changes only the representation. Kubernetes Secrets use it for the same reason (binary-safe storage), not for secrecy.
+> Topics: secrets, encryption
+
+## [Master] env-m24
+What is a "canary token" (honeytoken) in secret management?
+- [x] A fake credential placed where an attacker might find it, which raises an alert when someone uses it
+- [ ] A token that expires after its first use
+- [ ] The first secret created in a new vault
+- [ ] A token used only in staging environments
+> Explanation: a canary token has no real access; any use of it is a signal that the place it was stored has been read by someone who should not have.
+> Topics: secrets, detection
+
+## [Master] env-m25
+You type `export API_KEY=sk_live_...` in an interactive bash shell. What is the risk beyond the current session?
+- [x] The whole line, key included, is saved in the shell's history file (such as `~/.bash_history`)
+- [ ] bash sends exported variables to the system log
+- [ ] The key becomes visible to every user on the machine
+- [ ] There is no risk; exported variables disappear when the shell exits
+> Explanation: interactive shells record commands in a history file. Read the value from a prompt or a file instead, or make sure the command is not recorded.
+> Topics: secrets, shell
+
+## [Master] env-m26
+After deploying a static Vite build, you change `VITE_API_URL` in the server's environment. What changes in the running site?
+- [x] Nothing, until you rebuild: Vite replaces `import.meta.env.VITE_*` with the values at build time
+- [ ] The site picks up the new value on the next page load
+- [ ] The browser reads the server's environment when the page loads
+- [ ] The value changes only for new visitors
+> Explanation: browser-exposed variables are inlined into the bundle when it is built, so a static build needs a rebuild to change them. Reference: https://vite.dev/guide/env-and-mode
+> Topics: frameworks, env
+
+## [Master] env-m27
+The twelve-factor app gives a quick test for whether configuration is properly separated from code. What is it?
+- [x] Whether the codebase could be made open source at any moment without exposing any credentials
+- [ ] Whether the app starts in under ten seconds
+- [ ] Whether every setting has a default value
+- [ ] Whether the config is stored in a single YAML file
+> Explanation: twelve-factor's litmus test: if publishing the code today would leak a credential, config is still mixed into the code. Reference: https://12factor.net/config
+> Topics: env, principles
+
+## [Master] env-m28
+In GitHub Actions, how do you limit what the automatic `GITHUB_TOKEN` can do in a workflow?
+- [x] Set a `permissions:` block, for example `contents: read`, at the workflow or job level
+- [ ] Delete the token in the repository settings
+- [ ] Rename it to `GITHUB_TOKEN_READONLY`
+- [ ] Pass `--read-only` to `actions/checkout`
+> Explanation: the `permissions` key sets the token's scopes for that workflow or job; granting only what is needed is least privilege for CI. Reference: https://docs.github.com/en/actions/security-guides/automatic-token-authentication
+> Topics: ci, access
+
+## [Master] env-m29
+An error tracker (such as Sentry) receives crash reports from your backend. How can secrets leak there, and what prevents it?
+- [x] Reports can include environment data, request headers and local variables; configure the tracker's data scrubbing and a before-send filter
+- [ ] They cannot leak; error trackers never receive runtime data
+- [ ] Only by email, so turning off notifications is enough
+- [ ] Encrypting `.env` on disk prevents it
+> Explanation: crash reports capture context to help debugging, which can include secret values. Scrub known secret fields before the event leaves the server.
+> Topics: secrets, logging
+
+## [Master] env-m30
+A mobile app needs to call a paid API. Is it safe to ship the API's secret key inside the app if the code is obfuscated?
+- [x] No: anything in the app binary can be extracted; call the API through your backend, or give the app short-lived, limited tokens
+- [ ] Yes, obfuscation makes extraction practically impossible
+- [ ] Yes, as long as the key is stored in a `.env` file inside the app bundle
+- [ ] Yes, app stores scan for and remove exposed keys
+> Explanation: a client you ship is under the user's control. Secrets that grant real access must stay on a server you run. Reference: https://cheatsheetseries.owasp.org/cheatsheets/Secrets_Management_Cheat_Sheet.html
+> Topics: secrets, clients

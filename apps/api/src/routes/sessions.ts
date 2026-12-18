@@ -16,6 +16,7 @@ import { coreMissed } from "../core/modules";
 import { allow } from "../core/ratelimit";
 import { draw, optionOrder, score, toOriginal, toShown, trackSize } from "../core/scoring";
 import { event, hostOf, loadSession, normaliseOrigin, type SessionRow } from "../core/session";
+import { hostResult, isHostOrigin, resolveHost } from "../core/hosts";
 import { verifyTurnstile } from "../core/turnstile";
 import { validationHook } from "../core/validate";
 import { leadsModule } from "../modules/leads";
@@ -51,7 +52,10 @@ sessions.post("/", zValidator("json", StartSessionBody, validationHook), async (
   const origin = c.req.header("origin");
   if (origin && normaliseOrigin(origin) !== normaliseOrigin(env.WEB_ORIGIN)) {
     const allowed = quiz.allowed_origins.map(normaliseOrigin);
-    if (!allowed.includes(normaliseOrigin(origin))) throw forbidden("This site is not allowed to embed this quiz", "origin_not_allowed");
+    // A host may embed another workspace's quiz from its own domains (plan 6).
+    if (!allowed.includes(normaliseOrigin(origin)) && !(await isHostOrigin(sql, body.host, quiz.id, origin))) {
+      throw forbidden("This site is not allowed to embed this quiz", "origin_not_allowed");
+    }
   }
 
   const ceiling = quiz.session_ceiling ?? LIMITS.defaultMonthlySessionCeiling;
@@ -75,15 +79,20 @@ sessions.post("/", zValidator("json", StartSessionBody, validationHook), async (
 
   // Double time on request (WCAG 2.2.1). Recorded on the session for the owner, never on the badge.
   const timeFactor = body.extra_time && config.seconds_per_question > 0 ? 2 : 1;
+  const host = body.host
+    ? await resolveHost(sql, { slug: body.host, quizId: quiz.id, pageOrigin: origin ?? null, webOrigin: env.WEB_ORIGIN, returnUrl: body.return_url })
+    : null;
   const served = draw(pool, size);
   const orders = served.map((q) => optionOrder(q.options.length));
   const token = randomToken("kns");
   const [row] = await sql<{ id: string; expires_at: Date }[]>`
-    insert into sessions (tenant_id, quiz_id, track, token_hash, question_ids, option_orders, client_hash, origin_host, utm, total_questions, flags, time_factor)
+    insert into sessions (tenant_id, quiz_id, track, token_hash, question_ids, option_orders, client_hash, origin_host, utm, total_questions, flags, time_factor,
+      host_tenant_id, host_domain, host_return_url)
     values (${quiz.tenant_id}, ${quiz.id}, ${body.track}, ${await sha256(token)}, ${served.map((q) => q.id)}::uuid[],
-      ${sql.json(orders)}, ${c.var.clientHash}, ${hostOf(origin)}, ${body.utm ? sql.json(body.utm) : null}, ${size}, ${priorFlags}, ${timeFactor})
+      ${sql.json(orders)}, ${c.var.clientHash}, ${hostOf(origin)}, ${body.utm ? sql.json(body.utm) : null}, ${size}, ${priorFlags}, ${timeFactor},
+      ${host?.tenant_id ?? null}, ${host?.domain ?? null}, ${host?.return_url ?? null})
     returning id, expires_at`;
-  await event(sql, quiz.tenant_id, quiz.id, row!.id, "session_start", { track: body.track, total: size, origin_host: hostOf(origin), extra_time: timeFactor > 1 });
+  await event(sql, quiz.tenant_id, quiz.id, row!.id, "session_start", { track: body.track, total: size, origin_host: hostOf(origin), extra_time: timeFactor > 1, host: host?.domain ?? null });
 
   return c.json(
     {
@@ -98,6 +107,7 @@ sessions.post("/", zValidator("json", StartSessionBody, validationHook), async (
         text: q.question_text,
         options: orders[position]!.map((i) => q.options[i]!),
       })),
+      host: host ? { name: host.name, domain: host.domain, return_url: host.return_url } : null,
     },
     201,
   );
@@ -153,6 +163,7 @@ async function buildResult(sql: Sql, env: Bindings, s: SessionRow, flags: string
     consent_text: null,
     modules: s.modules,
     recommendations: [],
+    host: await hostResult(sql, s.id),
   };
   for (const m of PRODUCT_MODULES) if (m.enabled(s)) Object.assign(result, await m.result(ctx));
   return result;

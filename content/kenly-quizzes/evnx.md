@@ -1,4 +1,4 @@
-<!-- Kenly seed quiz: evnx CLI. Tracks: Beginner 4, Expert 5, Master 6 per attempt (pools 12/15/18). -->
+<!-- Kenly seed quiz: evnx CLI. Tracks: Beginner 5, Expert 8, Master 10 per attempt (pools 15/24/30). -->
 
 ## [Beginner] evnx-b01
 What is evnx?
@@ -449,3 +449,243 @@ An evnx server refuses the CLI as too old with HTTP 426 Upgrade Required. Which 
 > Explanation: docs/exit-codes.md says an HTTP 426 refusal exits 11, like the other refusals a retry does not fix, and names `evnx update`.
 > Hook: See the evnx docs at https://evnx.dev for cloud exit codes.
 > Topics: evnx, exit-codes, cloud
+
+## [Beginner] evnx-b13
+You cloned a project that has `.env.example` but no `.env`. Which command creates `.env` from the template without asking any questions?
+- [x] `evnx init --yes`
+- [ ] `evnx sync`
+- [ ] `evnx get --exists`
+- [ ] `evnx doctor`
+> Explanation: with `--yes` in a fresh clone, `evnx init` keeps the template and creates `.env` from it, asking nothing. A plain `evnx sync` goes the other way: it adds `.env`'s names to the template.
+> Hook: See https://docs.evnx.dev/cli/commands/init for every init flag.
+> Topics: evnx, init
+
+## [Beginner] evnx-b14
+After `evnx init --yes`, which command asks you, one by one, for each empty or placeholder value in `.env`?
+- [x] `evnx set --fill`
+- [ ] `evnx validate --fix`
+- [ ] `evnx add custom`
+- [ ] `evnx get --reveal`
+> Explanation: `set --fill` asks for every empty or placeholder value in file order, typing secrets with no echo, and writes once at the end.
+> Hook: See https://docs.evnx.dev/cli/commands/set for set and get.
+> Topics: evnx, set
+
+## [Beginner] evnx-b15
+Which file does `evnx validate --env-name staging` check?
+- [x] `.env.staging`
+- [ ] `staging/.env`
+- [ ] `.env`, using the staging section inside it
+- [ ] `.env.example.staging`
+> Explanation: `--env-name NAME` resolves `.env.NAME`. A name whose file does not exist is an error; evnx never falls back to `.env` quietly.
+> Hook: See https://github.com/urwithajit9/evnx/blob/main/README.md#working-with-multiple-environments for working with several environments.
+> Topics: evnx, environments
+
+## [Expert] evnx-e16
+What does `evnx validate --strict` add to a normal validate run?
+- [x] It also reports variables that nothing declares (not in the template or the contract)
+- [ ] It turns every warning into an error
+- [ ] It refuses to run outside CI
+- [ ] It also scans the file for leaked secrets
+> Explanation: `--strict` reports undeclared variables. Making warnings fail the run is `--fail-on warning`.
+> Hook: See https://docs.evnx.dev/cli/commands/validate for validate's options.
+> Topics: evnx, validate
+
+## [Expert] evnx-e17
+Without `--prune`, what can `evnx sync` change in your files?
+- [x] It only adds names; it never removes a variable or changes a value
+- [ ] It adds missing names and updates values that differ
+- [ ] It removes names the template does not have
+- [ ] It rewrites both files in alphabetical order
+> Explanation: sync aligns files by name and only adds. Comparing values is `evnx diff`; `--prune` is a separate mode that removes template names no environment file has.
+> Hook: See https://docs.evnx.dev/cli/commands/sync for sync directions and --prune.
+> Topics: evnx, sync
+
+## [Expert] evnx-e18
+A project has both `.env.example` and `.env.staging.example`. Which template does `evnx validate --env-name staging` compare `.env.staging` with?
+- [x] `.env.staging.example`, because a template named for the environment is used when it exists
+- [ ] `.env.example`, always
+- [ ] Both, and it reports the differences between them
+- [ ] Neither; `--env-name` turns off template checks
+> Explanation: with `--env-name staging`, evnx uses `.env.staging.example` when it exists instead of the shared template; `--example` always wins.
+> Hook: See https://github.com/urwithajit9/evnx/blob/main/README.md#working-with-multiple-environments for per-environment templates.
+> Topics: evnx, environments
+
+## [Expert] evnx-e19
+An `evnx scan` finding is a test fixture on purpose. Which reason codes does an inline `evnx:allow <rule> reason=...` comment accept?
+- [x] `used-in-tests`, `false-positive` and `fix-later`
+- [ ] Any text you like, such as `reason="ok for now"`
+- [ ] `ignore`, `skip` and `todo`
+- [ ] Only `false-positive`
+> Explanation: the same three codes are used for inline allows and for `--update-baseline --reason`, and the scan summary counts allowed findings by them.
+> Hook: See https://docs.evnx.dev/cli/commands/scan for allowing findings and baselines.
+> Topics: evnx, scan
+
+## [Expert] evnx-e20
+How does `evnx set PORT=8080` write the change?
+- [x] It changes that one line atomically, keeps the file's mode, and leaves one `.bak` copy
+- [ ] It rewrites the whole file sorted by name
+- [ ] It appends a second `PORT=8080` line at the end
+- [ ] It writes the change to `.env.example` as well
+> Explanation: position, comments, `export` and quotes stay. `set` does not touch the template or the contract.
+> Hook: See https://docs.evnx.dev/cli/commands/set for set and get.
+> Topics: evnx, set
+
+## [Expert] evnx-e21
+A command rewrote `.env` and kept the old text as `.env.bak`. What does `evnx undo .env` do?
+- [x] It swaps the file and its copy, so running it again puts the newer text back
+- [ ] It deletes `.env` and renames `.env.bak` to `.env`, losing the newer text
+- [ ] It decrypts an archive made by `evnx backup`
+- [ ] It reverts the last git commit that touched `.env`
+> Explanation: `undo` swaps, so nothing is lost either way. `evnx undo --clear` deletes the copies, which are a second plaintext set of the secrets. Decrypting an archive is `evnx restore`.
+> Hook: See https://docs.evnx.dev/cli/commands/undo for history and undo.
+> Topics: evnx, undo
+
+## [Expert] evnx-e22
+Where `evnx sync` adds missing names, what does `evnx align` do?
+- [x] It gives `.env` files the template's layout (sections, comments, key order) and moves each assignment byte for byte
+- [ ] It sorts every file alphabetically
+- [ ] It copies the template's values into `.env`
+- [ ] It compares values between two environments
+> Explanation: align never rewrites a value, quoting or reference. A key the file lacks gets a `# KEY=` placeholder comment, and keys the template lacks move to the end.
+> Hook: See https://docs.evnx.dev/cli/commands/align for align.
+> Topics: evnx, align
+
+## [Expert] evnx-e23
+A template for `evnx template` contains `{{PORT|default:8080|int}}` and `PORT` is empty in `.env`. What is written?
+- [x] `8080`
+- [ ] An empty value
+- [ ] The text `{{PORT|default:8080|int}}`
+- [ ] Nothing; the render fails
+> Explanation: filters chain left to right: `default:8080` supplies a value when the variable is empty or not defined, then `int` checks it is a whole number.
+> Hook: See https://docs.evnx.dev/cli/commands/template for template filters.
+> Topics: evnx, template
+
+## [Expert] evnx-e24
+What does `evnx migrate --to aws-secrets-manager --secret-name prod/myapp/config` do?
+- [x] It prints the `create-secret` / `update-secret` commands for you to read and run; evnx contacts nothing
+- [ ] It uploads every key to AWS with your default credentials
+- [ ] It writes the secrets to a local file named prod/myapp/config
+- [ ] It needs `GITHUB_TOKEN` to authenticate
+> Explanation: for eight destinations migrate prints commands and contacts nothing. Only the `github` destination uploads, over the GitHub API.
+> Hook: See https://docs.evnx.dev/cli/commands/migrate for each destination.
+> Topics: evnx, migrate
+
+## [Master] evnx-m19
+`config.template.yml` uses `{{SMTP_HOST}}`, which `.env` does not define. How does `evnx template` behave with and without `--strict`?
+- [x] Without it: it warns, writes the output and exits 0. With `--strict`: it refuses to write
+- [ ] Both stop with exit 2
+- [ ] Without it the output is not written; `--strict` writes it with an empty value
+- [ ] Both write an empty string and say nothing
+> Explanation: `--strict` turns a placeholder without a value into a refusal, so a broken config is never written.
+> Hook: See https://docs.evnx.dev/cli/commands/template for --strict.
+> Topics: evnx, template
+
+## [Master] evnx-m20
+`.env` holds `NEXT_PUBLIC_STRIPE_KEY=sk_live_...`. What does `evnx validate` report?
+- [x] An error (`public_secret`): a secret value under a browser prefix is shipped to every visitor
+- [ ] A warning only, because the prefix is allowed
+- [ ] Nothing; validate does not look at values
+- [ ] An error only when `--strict` is given
+> Explanation: a secret value under `NEXT_PUBLIC_` or `VITE_` is an error. A secret-like *name* there is the warning `public_secret_name`, which `--ignore public_secret_name` can turn off.
+> Hook: See https://docs.evnx.dev/cli/commands/validate for what validate detects.
+> Topics: evnx, validate
+
+## [Master] evnx-m21
+`.evnx.toml` has `[validate] fail_on = "warning"`. You run `evnx validate --fail-on error` on a file with only warnings. What is the exit code?
+- [x] 0, because a flag beats the config file
+- [ ] 1, because the config file beats the flag
+- [ ] 2, because the two settings conflict
+- [ ] 1, because warnings always fail
+> Explanation: precedence is flag, then config, then default. Lists are the exception: they combine rather than replace.
+> Hook: See https://docs.evnx.dev/cli/reference/configuration-file for precedence.
+> Topics: evnx, config
+
+## [Master] evnx-m22
+Under `[vars.PORT]` in `.evnx.toml` someone wrote `requird = false`. What does `evnx validate` do?
+- [x] It reports an error, because an unknown key under `[vars.NAME]` changes the contract
+- [ ] It warns and continues, as for any unknown key
+- [ ] It ignores the line silently
+- [ ] It treats it as `required = false`
+> Explanation: unknown keys elsewhere only warn, so a file written for a newer evnx still works. Under `[vars.NAME]` a typo is an error in validate.
+> Hook: See https://docs.evnx.dev/cli/reference/configuration-file for the contract.
+> Topics: evnx, contract
+
+## [Master] evnx-m23
+`evnx spec init` infers the contract from your files. When does it write a `format` (such as `url` or `port`) for a variable?
+- [x] Only when the sample value passes that format, so the first validate afterwards passes
+- [ ] For every variable, guessed from its name
+- [ ] Never; formats must be written by hand
+- [ ] Only for variables marked `secret = true`
+> Explanation: every field is a guess to review before committing. Formats it left out are named in the output.
+> Hook: See https://docs.evnx.dev/cli/commands/spec for spec init.
+> Topics: evnx, contract
+
+## [Master] evnx-m24
+A script runs `TOKEN=$(evnx get API_TOKEN)`. `API_TOKEN` looks like a secret. What happens?
+- [x] evnx refuses with exit 4 unless `--reveal` is given, also when the output is piped
+- [ ] It prints the value, because the output is not a terminal
+- [ ] It prints `***`
+- [ ] It exits 1 because the name is not found
+> Explanation: `get` prints a secret-looking value only on request. A name not in the file is exit 1; a missing file is exit 2.
+> Hook: See https://docs.evnx.dev/cli/commands/set for set and get.
+> Topics: evnx, get
+
+## [Master] evnx-m25
+`evnx backup` can get its passphrase from `--key-file`, `EVNX_PASSWORD` or a prompt. Both a key file and `EVNX_PASSWORD` are set. Which is used?
+- [x] The key file, with a warning that both were set
+- [ ] `EVNX_PASSWORD`
+- [ ] Neither: evnx stops with exit 2
+- [ ] Both, combined into one key
+> Explanation: the order is `--key-file`, then `EVNX_PASSWORD`, then a prompt. A new backup needs a passphrase of at least 8 characters.
+> Hook: See https://docs.evnx.dev/cli/commands/backup for backup and restore.
+> Topics: evnx, backup
+
+## [Master] evnx-m26
+What does `evnx backup --keep 0` change?
+- [x] The backup overwrites the previous one instead of rotating older copies to `.1`, `.2`…
+- [ ] It keeps no backup at all and only verifies
+- [ ] It keeps backups forever
+- [ ] It deletes every existing backup first
+> Explanation: by default each backup shifts the previous ones to numbered files, up to `--keep` (3, or `[backup] keep`). `--keep 0` overwrites.
+> Hook: See https://docs.evnx.dev/cli/commands/backup for rotation.
+> Topics: evnx, backup
+
+## [Master] evnx-m27
+`evnx run` masks secret values as `***` in CI logs. Which leak does masking NOT prevent?
+- [x] A command that prints a secret after base64-encoding it
+- [ ] A command that prints the secret value as it is
+- [ ] A secret printed to stderr
+- [ ] A secret printed in a CI log rather than a terminal
+> Explanation: masking matches values the classifier calls secret. It prevents accidents, not exfiltration: transformed values, files the command writes and programs that log their own environment are not covered.
+> Hook: See https://docs.evnx.dev/cli/commands/run for what masking covers.
+> Topics: evnx, run
+
+## [Master] evnx-m28
+Which of these does the evnx cloud server receive in the clear?
+- [x] The variable names (keys), so a listing can show what a vault holds
+- [ ] The values, encrypted with a key the server also stores
+- [ ] Your master password, hashed
+- [ ] Nothing at all, not even names
+> Explanation: values are encrypted with AES-256-GCM before upload, and the password is proved with an SRP-6a verifier. Key names travel in the clear by design, so a sensitive name should not be used as a name.
+> Hook: See https://github.com/urwithajit9/evnx/blob/main/README.md#what-the-server-can-and-cannot-see for what the server can see.
+> Topics: evnx, cloud
+
+## [Master] evnx-m29
+You lose the master password of your evnx cloud account. What can support do?
+- [x] Nothing can recover it: the server holds only ciphertext, so there is no password reset
+- [ ] Send a reset link by email
+- [ ] Decrypt your vaults with the server's copy of your key
+- [ ] Restore access after verifying your identity
+> Explanation: with end-to-end encryption nobody, including the operator, can decrypt without the password. Enable a second factor and keep your recovery codes.
+> Hook: See https://github.com/urwithajit9/evnx/blob/main/README.md#what-the-server-can-and-cannot-see for passwords and recovery.
+> Topics: evnx, cloud
+
+## [Master] evnx-m30
+Two cloud versions differ only in the value of `DATABASE_URL`. What does `evnx cloud diff` say?
+- [x] That the keys are the same but the contents differ; it cannot show what the value changed to
+- [ ] The old and new values side by side
+- [ ] That nothing changed
+- [ ] It refuses to compare versions with the same keys
+> Explanation: the server sees key names and ciphertext only, so diff compares names and reports "same keys, different contents" rather than claiming nothing changed.
+> Hook: See https://github.com/urwithajit9/evnx/blob/main/README.md#versioning-and-rollback for versions and diff.
+> Topics: evnx, cloud
