@@ -10,10 +10,27 @@ import { edgeCache as cache, gone, notFound, tooMany } from "../core/http";
 import { allow } from "../core/ratelimit";
 import { validationHook } from "../core/validate";
 import { holderHash, loadCert } from "../modules/skills";
+import { resolveHost } from "../core/hosts";
 
 export const pub = new Hono<AppEnv>();
 
 const SLUG = /^[a-z0-9][a-z0-9-]{1,62}$/;
+
+// GET /v1/hosts/:host?quiz=tenant/quiz&return=URL
+// For Kenly's hosted quiz page: is this a valid host link? Answers the host's name, the domain shown
+// on the badge and the checked "Back to …" address; 404 when the host, quiz or return address is not accepted.
+pub.get("/hosts/:host", async (c) => {
+  const host = c.req.param("host");
+  const [t, qz] = (c.req.query("quiz") ?? "").split("/");
+  if (!SLUG.test(host) || !t || !qz || !SLUG.test(t) || !SLUG.test(qz)) throw notFound("Host not found");
+  const [q] = await c.var.sql<{ id: string }[]>`
+    select q.id from quizzes q join tenants tt on tt.id = q.tenant_id
+    where tt.slug = ${t} and q.slug = ${qz} and q.status = 'published'`;
+  const h = q && (await resolveHost(c.var.sql, { slug: host, quizId: q.id, pageOrigin: null, webOrigin: c.env.WEB_ORIGIN, returnUrl: c.req.query("return") ?? null }));
+  if (!h) throw notFound("Host not found");
+  c.header("cache-control", cache(300));
+  return c.json({ name: h.name, domain: h.domain, return_url: h.return_url });
+});
 
 // GET /v1/quizzes/:tenant/:quiz
 pub.get("/quizzes/:tenant/:quiz", async (c) => {
@@ -159,7 +176,13 @@ pub.post("/beacons", async (c) => {
   const sql = c.var.sql;
   let tenantId: string | null = null;
   let quizId: string | null = null;
-  if (b.quiz) {
+  if (b.name === "host_click") {
+    // The host's own analytics: recorded under the host workspace, from the session it ran.
+    if (!b.session_id) return c.body(null, 204);
+    const [s] = await sql<{ host_tenant_id: string | null; quiz_id: string }[]>`
+      select host_tenant_id, quiz_id from sessions where id = ${b.session_id}`;
+    if (s?.host_tenant_id) (tenantId = s.host_tenant_id), (quizId = s.quiz_id);
+  } else if (b.quiz) {
     const [t, qz] = b.quiz.split("/");
     const [row] = await sql<{ tenant_id: string; id: string }[]>`
       select q.tenant_id, q.id from quizzes q join tenants t on t.id = q.tenant_id

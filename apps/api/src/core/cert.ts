@@ -10,6 +10,9 @@ export interface Snapshot {
   score_pct: number;
   total_questions: number;
   issued_at: string; // ISO
+  /** The host's site when a host ran the attempt ("taken on evnx.dev"); signed only when present,
+   *  so badges issued before hosts existed keep verifying. */
+  host_domain?: string | null;
 }
 
 /** kn_ + 26 base32 chars from 128 random bits. */
@@ -19,6 +22,7 @@ export function newCode(): string {
 
 export function canonical(s: Snapshot): string {
   return [s.verification_code, s.tenant_name, s.product_name, s.quiz_title, s.track, s.display_name, s.score_pct, s.total_questions, new Date(s.issued_at).toISOString()]
+    .concat(s.host_domain ? [`host:${s.host_domain}`] : [])
     .map((v) => String(v).replace(/\|/g, "\\|"))
     .join("|");
 }

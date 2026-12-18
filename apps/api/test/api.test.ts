@@ -725,11 +725,93 @@ describe("kenly skills", () => {
     const meta = (await (await req("/v1/quizzes/kenly/git-essentials")).json()) as { modules: Record<string, boolean>; tracks: { questions: number }[]; listed: boolean };
     expect(meta.modules).toEqual({ leads: false, badges: true, sponsors: true });
     expect(meta.tracks.map((t) => t.questions)).toEqual([4, 5, 6]);
+    const env2 = (await (await req("/v1/quizzes/kenly/env-and-secrets")).json()) as { tracks: { questions: number }[] };
+    expect(env2.tracks.map((t) => t.questions)).toEqual([5, 8, 10]);
     expect(meta.listed).toBe(true);
-    const quizzes = (JSON.parse(readFileSync(new URL("../../../content/kenly-quizzes/quizzes.json", import.meta.url), "utf8")) as { quizzes: unknown[] }).quizzes.length;
+    // Every pool holds 3 times what an attempt serves (POOL_MULTIPLIER).
+    const quizzes = (JSON.parse(readFileSync(new URL("../../../content/kenly-quizzes/quizzes.json", import.meta.url), "utf8")) as {
+      quizzes: { config: { beginner: number; expert: number; master: number } }[];
+    }).quizzes;
     const [n] = await sql<{ n: number }[]>`select count(*)::int as n from questions q join tenants t on t.id = q.tenant_id where t.slug = 'kenly'`;
-    expect(n!.n).toBe(45 * quizzes);
+    expect(n!.n).toBe(quizzes.reduce((sum, q) => sum + 3 * (q.config.beginner + q.config.expert + q.config.master), 0));
     const res = await req("/v1/sessions", { body: { quiz: "kenly/env-and-secrets", track: "Master" }, origin: null, ip: "10.6.6.6" });
     expect(res.status).toBe(201);
+  });
+});
+
+describe("hosts (plan 6)", () => {
+  const HOST_ID = "00000000-0000-4000-8000-0000000000e1";
+  const HOST = "https://evnx.dev";
+
+  beforeAll(async () => {
+    await sql`insert into tenants (id, name, slug) values (${HOST_ID}, 'evnx', 'evnx') on conflict do nothing`;
+    await sql`insert into products (tenant_id, name, target_url, domain, allowed_origins)
+      values (${HOST_ID}, 'evnx', 'https://evnx.dev', 'evnx.dev', array['https://evnx.dev','https://docs.evnx.dev'])`;
+    await sql`insert into host_placements (tenant_id, quiz_id, headline, body, cta_type, cta_label, cta_value, next_quiz_ids)
+      values (${HOST_ID}, ${QUIZ_ID}, 'Try evnx', 'Validate and scan .env files.', 'command', 'Install',
+        'curl -fsSL https://evnx.dev/install.sh | bash', array[${QUIZ_ID}]::uuid[])`;
+  });
+
+  it("lets a host embed another workspace's quiz from its own domains only", async () => {
+    const quiz = "acme/env-mastery";
+    expect((await req("/v1/sessions", { body: { quiz, track: "Beginner" }, origin: HOST, ip: "10.9.0.1" })).status).toBe(403);
+    expect((await req("/v1/sessions", { body: { quiz, track: "Beginner", host: "evnx" }, origin: "https://evil.example", ip: "10.9.0.2" })).status).toBe(403);
+    const res = await req("/v1/sessions", { body: { quiz, track: "Beginner", host: "evnx" }, origin: HOST, ip: "10.9.0.3" });
+    expect(res.status).toBe(201);
+    expect(((await res.json()) as { host: unknown }).host).toEqual({ name: "evnx", domain: "evnx.dev", return_url: null });
+  });
+
+  it("adds the host's card and next badges to the result, and 'taken on' to the signed badge", async () => {
+    const res = await req("/v1/sessions", { body: { quiz: "acme/env-mastery", track: "Expert", host: "evnx" }, origin: HOST, ip: "10.9.1.1" });
+    const s = (await res.json()) as Started;
+    await answerAll(s);
+    const done = (await (await req(`/v1/sessions/${s.session_id}/complete`, { body: {}, token: s.token, origin: HOST })).json()) as {
+      host: { domain: string; recommendation: { type: string; value: string }; next: { quiz: string }[] };
+    };
+    expect(done.host.domain).toBe("evnx.dev");
+    expect(done.host.recommendation).toMatchObject({ type: "command", value: "curl -fsSL https://evnx.dev/install.sh | bash" });
+    expect(done.host.next).toEqual([{ quiz: "acme/env-mastery", title: expect.any(String) }]);
+
+    const issued = await claimBadge(s, "Host Tester", "host-tester@example.com");
+    expect(issued.status).toBe(201);
+    const { code } = (await issued.json()) as { code: string };
+    const view = (await (await req(`/v1/verify/${code}`)).json()) as { state: string; host_domain: string };
+    expect(view).toMatchObject({ state: "valid", host_domain: "evnx.dev" });
+    expect(await (await req(`/v1/verify/${code}/badge.svg`)).text()).toContain("Kenly · taken on evnx.dev");
+    // The domain is signed: changing it makes the badge read as altered.
+    await sql`update certificates set host_domain = 'other.dev' where verification_code = ${code}`;
+    expect(((await (await req(`/v1/verify/${code}`)).json()) as { state: string }).state).toBe("altered");
+    await sql`update certificates set host_domain = 'evnx.dev' where verification_code = ${code}`;
+
+    // Clicks on the host's card are the host's events.
+    expect((await req("/v1/beacons", { body: { name: "host_click", session_id: s.session_id, props: { kind: "recommendation" } } })).status).toBe(204);
+    const [ev] = await sql`select tenant_id from events where name = 'host_click' and session_id = ${s.session_id}`;
+    expect(ev!.tenant_id).toBe(HOST_ID);
+    const stats = await sql`select * from host_stats(${HOST_ID}::uuid, 30)`.catch((e) => e as Error);
+    expect(stats).toBeInstanceOf(Error); // members only: the service role has no auth.uid()
+  });
+
+  it("accepts a hosted-page link only with a return address on the host's domains", async () => {
+    const quiz = "acme/env-mastery";
+    const ok = await req(`/v1/hosts/evnx?quiz=${quiz}&return=${encodeURIComponent("https://docs.evnx.dev/getting-started")}`);
+    expect(ok.status).toBe(200);
+    expect(await ok.json()).toEqual({ name: "evnx", domain: "docs.evnx.dev", return_url: "https://docs.evnx.dev/getting-started" });
+    expect((await req(`/v1/hosts/evnx?quiz=${quiz}&return=${encodeURIComponent("https://evil.example/")}`)).status).toBe(404);
+    expect((await req(`/v1/hosts/nobody?quiz=${quiz}&return=${encodeURIComponent("https://evnx.dev/")}`)).status).toBe(404);
+
+    // Started from kenly.dev's hosted page: the return address decides the domain on the badge.
+    const res = await req("/v1/sessions", { body: { quiz, track: "Beginner", host: "evnx", return_url: "https://evnx.dev/docs" }, ip: "10.9.2.1" });
+    expect(((await res.json()) as { host: unknown }).host).toEqual({ name: "evnx", domain: "evnx.dev", return_url: "https://evnx.dev/docs" });
+    const bad = await req("/v1/sessions", { body: { quiz, track: "Beginner", host: "evnx", return_url: "https://evil.example/" }, ip: "10.9.2.2" });
+    expect(((await bad.json()) as { host: unknown }).host).toBeNull();
+  });
+
+  it("ignores a paused placement", async () => {
+    await sql`update host_placements set status = 'paused' where tenant_id = ${HOST_ID}`;
+    try {
+      expect((await req("/v1/sessions", { body: { quiz: "acme/env-mastery", track: "Beginner", host: "evnx" }, origin: HOST, ip: "10.9.3.1" })).status).toBe(403);
+    } finally {
+      await sql`update host_placements set status = 'active' where tenant_id = ${HOST_ID}`;
+    }
   });
 });

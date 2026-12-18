@@ -97,6 +97,44 @@ describe("<kenly-quiz>", () => {
     }
   });
 
+  it("runs for a host: sends host and return, shows the host's card, next badges and the way back", async () => {
+    const host = {
+      name: "evnx", domain: "evnx.dev", return_url: "https://evnx.dev/docs",
+      recommendation: { headline: "Try evnx", body: "Checks <your> .env files.", type: "command", label: "Install", value: "curl -fsSL https://evnx.dev/install.sh | bash" },
+      next: [{ quiz: "kenly/evnx-cli", title: "evnx CLI" }],
+    };
+    Object.assign(complete, { host });
+    try {
+      const el = mount();
+      el.setAttribute("host", "evnx");
+      el.setAttribute("return", "https://evnx.dev/docs");
+      el.setAttribute("web", "https://kenly.test");
+      await tick();
+      $(el, '[data-a="start"]').click();
+      await tick(); await tick();
+      expect(calls.find((c) => c.url.endsWith("/v1/sessions"))!.body).toMatchObject({ host: "evnx", return_url: "https://evnx.dev/docs" });
+      for (const i of [0, 1]) {
+        $(el, '[data-i="0"]').click();
+        await tick();
+        $(el, '[data-a="next"]').click();
+        await tick(); await tick();
+        void i;
+      }
+      const card = $(el, ".cta.host");
+      expect(card.textContent).toContain("Recommended by evnx.dev");
+      expect(card.innerHTML).toContain("Checks &lt;your&gt; .env files.");
+      const next = $(el, '[data-a="hnext"]') as HTMLAnchorElement;
+      expect(next.textContent).toBe("evnx CLI");
+      expect(next.href).toBe("https://kenly.test/q/kenly/evnx-cli?host=evnx&return=https%3A%2F%2Fevnx.dev%2Fdocs");
+      expect(($(el, '[data-a="hback"]') as HTMLAnchorElement).href).toBe("https://evnx.dev/docs");
+      $(el, '[data-a="hcopy"]').click();
+      await tick();
+      expect(calls.filter((c) => c.url.includes("/beacons")).map((c) => c.body)).toContainEqual(expect.objectContaining({ name: "host_click", props: { kind: "recommendation" } }));
+    } finally {
+      delete (complete as { host?: unknown }).host;
+    }
+  });
+
   it("hides the opt-in form when the Leads module is off", async () => {
     const original = complete.consent_text;
     (complete as { consent_text: string | null }).consent_text = null;

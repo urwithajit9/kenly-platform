@@ -107,8 +107,9 @@ skillSessionRoutes.post("/:id/certificate", zValidator("json", CertificateClaimB
   const check = checkDisplayName(claim.display_name);
   if (!check.ok) throw bad(check.reason, "invalid_name");
 
-  const [info] = await sql<{ tenant_name: string; product_name: string; quiz_title: string; pool_size: number; correct: number }[]>`
+  const [info] = await sql<{ tenant_name: string; product_name: string; quiz_title: string; pool_size: number; correct: number; host_domain: string | null }[]>`
     select t.name as tenant_name, p.name as product_name, q.title as quiz_title,
+      (select host_domain from sessions where id = ${s.id}) as host_domain,
       (select count(*)::int from questions where quiz_id = q.id and level = ${s.track} and status = 'active') as pool_size,
       (select count(*) filter (where is_correct)::int from session_answers where session_id = ${s.id}) as correct
     from quizzes q join tenants t on t.id = q.tenant_id join products p on p.id = q.product_id where q.id = ${s.quiz_id}`;
@@ -125,6 +126,7 @@ skillSessionRoutes.post("/:id/certificate", zValidator("json", CertificateClaimB
     score_pct: s.score_pct!,
     total_questions: s.total_questions,
     issued_at: issuedAt.toISOString(),
+    host_domain: info!.host_domain,
   };
   // A sponsored offer for the badge image is chosen once, so the image stays stable.
   const topics = await sessionTopics(sql, s.id);
@@ -137,11 +139,11 @@ skillSessionRoutes.post("/:id/certificate", zValidator("json", CertificateClaimB
     inserted = await sql`
       insert into certificates (verification_code, tenant_id, quiz_id, session_id, tenant_name, product_name, quiz_title, track,
         display_name, name_status, score_pct, correct_count, total_questions, pool_size, signature, manage_token_hash, issued_at,
-        holder_hash, email_verified_at, sponsor_offer_id)
+        holder_hash, email_verified_at, sponsor_offer_id, host_domain)
       values (${code}, ${s.tenant_id}, ${s.quiz_id}, ${s.id}, ${snapshot.tenant_name}, ${snapshot.product_name}, ${snapshot.quiz_title},
         ${s.track}, ${check.name}, ${check.needsReview ? "pending_review" : "ok"}, ${snapshot.score_pct}, ${info!.correct},
         ${s.total_questions}, ${info!.pool_size}, ${await signSnapshot(snapshot, env.BADGE_SIGNING_SECRET)},
-        ${await sha256(manageToken)}, ${issuedAt}, ${claim.holder_hash}, now(), ${imageOffer?.id ?? null})
+        ${await sha256(manageToken)}, ${issuedAt}, ${claim.holder_hash}, now(), ${imageOffer?.id ?? null}, ${snapshot.host_domain})
       on conflict (session_id) do nothing returning 1`;
   } catch (e) {
     if ((e as { code?: string }).code === "23505") throw conflict("This email already holds this badge", "already_held");
@@ -179,7 +181,7 @@ type CertRow = {
   verification_code: string; tenant_id: string | null; tenant_name: string; product_name: string; quiz_title: string; track: string;
   display_name: string; name_status: string; score_pct: number; total_questions: number; issued_at: Date; signature: string;
   visibility: "unlisted" | "public" | "private"; status: "valid" | "revoked" | "deleted"; revoked_reason: string | null; manage_token_hash: string;
-  quiz_id: string | null; email_verified_at: Date | null; sponsor_offer_id: string | null;
+  quiz_id: string | null; email_verified_at: Date | null; sponsor_offer_id: string | null; host_domain: string | null;
 };
 
 export async function loadCert(sql: Sql, code: string): Promise<CertRow | null> {
@@ -192,7 +194,7 @@ export async function verifyView(c: { env: AppEnv["Bindings"] }, cert: CertRow |
   const empty: VerifyResponse = {
     state: "unknown", code, display_name: null, tenant_name: null, product_name: null, quiz_title: null, track: null,
     score_pct: null, total_questions: null, issued_at: null, visibility: null, revoked_reason: null, image_url: null,
-    email_verified: false, tenant_slug: null, sponsored: null,
+    email_verified: false, tenant_slug: null, sponsored: null, host_domain: null,
   };
   if (!cert || cert.status === "deleted") return empty;
   if (cert.visibility === "private" && cert.status === "valid") return { ...empty, state: "private", visibility: "private" };
@@ -217,6 +219,7 @@ export async function verifyView(c: { env: AppEnv["Bindings"] }, cert: CertRow |
     email_verified: cert.email_verified_at !== null,
     tenant_slug: null,
     sponsored: null,
+    host_domain: cert.host_domain,
   };
 }
 
@@ -273,6 +276,7 @@ async function badgeSvgFor(c: { env: AppEnv["Bindings"]; var: { sql: Sql } }, co
     sponsor, email_verified: view.email_verified,
     display_name: view.display_name!, quiz_title: view.quiz_title!, product_name: view.product_name!, tenant_name: view.tenant_name!,
     track: view.track!, score_pct: view.score_pct!, total_questions: view.total_questions!, issued_at: view.issued_at!, code, state: view.state,
+    host_domain: view.host_domain,
   });
 }
 

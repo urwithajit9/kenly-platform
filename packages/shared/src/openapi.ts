@@ -22,6 +22,11 @@ export function buildOpenApi() {
     responses: { 200: json(S.QuizMeta), 404: err("Not found") },
   });
   r.registerPath({
+    method: "get", path: "/v1/hosts/{host}", summary: "Check a host link for Kenly's hosted quiz page",
+    request: { params: z.object({ host: z.string() }), query: z.object({ quiz: z.string(), return: z.string().optional() }) },
+    responses: { 200: json(S.HostInfo), 404: err("Host, quiz or return address not accepted") },
+  });
+  r.registerPath({
     method: "post", path: "/v1/sessions", summary: "Start an attempt",
     request: { body: { content: { "application/json": { schema: S.StartSessionBody } } } },
     responses: { 201: json(S.StartSessionResponse, "Created"), 403: err("Origin or bot check failed"), 404: err("Quiz not found"), 429: err("Rate limited or ceiling reached") },

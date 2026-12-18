@@ -4,7 +4,8 @@ import type { AnswerResponse, CompleteResponse, QuizMeta, StartSessionResponse, 
 import { CSS } from "./styles";
 
 type Q = StartSessionResponse["questions"][number];
-const esc = (s: unknown) => String(s ?? "").replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
+// & as a named entity: some DOM implementations (happy-dom) leave "&#38;" undecoded in attributes.
+const esc = (s: unknown) => String(s ?? "").replace(/[&<>"']/g, (c) => (c === "&" ? "&amp;" : `&#${c.charCodeAt(0)};`));
 /** Escape, then render `inline code` from question banks as <code>. */
 const md = (s: unknown) => esc(s).replace(/`([^`\n]+)`/g, "<code>$1</code>");
 const safeUrl = (u: string) => (/^https?:\/\//i.test(u) ? u : "#");
@@ -63,6 +64,14 @@ export class KenlyQuiz extends HTMLElement {
   }
   private get quizRef() {
     return this.getAttribute("quiz") ?? "";
+  }
+  /** A host running this quiz on its own site (plan 6), e.g. host="evnx". */
+  private get hostSlug() {
+    return this.getAttribute("host") ?? "";
+  }
+  /** Kenly's hosted page only: where "Back to …" leads (checked by the API). */
+  private get returnTo() {
+    return this.getAttribute("return") ?? "";
   }
   private get displayMode() {
     return this.getAttribute("mode") ?? "inline";
@@ -257,6 +266,24 @@ export class KenlyQuiz extends HTMLElement {
           : `<a class="btn primary" data-a="cta" href="${esc(safeUrl(c.value))}" target="_blank" rel="noopener">${esc(c.label)}</a>`) +
         `</div>`
       : "";
+    // The host's part (plan 6): its card, always named, then next badges and the way back.
+    const h = r.host;
+    const back = h?.return_url ?? (this.hostSlug && typeof location !== "undefined" ? location.href : "");
+    const nextUrl = (quiz: string) =>
+      `${this.webBase}/q/${quiz}` + (h ? `?host=${encodeURIComponent(this.hostSlug)}&return=${encodeURIComponent(back)}` : "");
+    const hostHtml = h
+      ? (h.recommendation
+          ? `<div class="cta host"><span class="tag">Recommended by ${esc(h.domain)}</span><b>${esc(h.recommendation.headline)}</b>${h.recommendation.body ? `<p>${esc(h.recommendation.body)}</p>` : ""}` +
+            (h.recommendation.type === "command"
+              ? `<pre class="code" tabindex="0" aria-label="Command">${esc(h.recommendation.value)}</pre><button class="btn" data-a="hcopy">Copy command</button>`
+              : `<a class="btn primary" data-a="hcta" href="${esc(safeUrl(h.recommendation.value))}" target="_blank" rel="noopener">${esc(h.recommendation.label)}</a>`) +
+            `</div>`
+          : "") +
+        (h.next.length
+          ? `<h4>Earn your next badge</h4><ul class="next">${h.next.map((n) => `<li><a data-a="hnext" href="${esc(nextUrl(n.quiz))}" target="_blank" rel="noopener">${esc(n.title)}</a></li>`).join("")}</ul>`
+          : "") +
+        (h.return_url ? `<a class="btn" data-a="hback" href="${esc(safeUrl(h.return_url))}">Back to ${esc(h.domain)}</a>` : "")
+      : "";
     const missed = r.missed.length
       ? `<h4>Worth a second look</h4><ul class="miss">${r.missed.map((m) => `<li><p class="qt">${md(m.text)}</p>${m.explanation ? `<p class="muted">${md(m.explanation)}</p>` : ""}${m.product_hook ? `<p>${esc(m.product_hook)}</p>` : ""}</li>`).join("")}</ul>`
       : "";
@@ -276,7 +303,7 @@ export class KenlyQuiz extends HTMLElement {
     return (
       `<div class="res"><svg viewBox="0 0 100 100" width="96" height="96" aria-hidden="true"><circle cx="50" cy="50" r="42" class="rb"/><circle cx="50" cy="50" r="42" class="rf ${r.passed ? "p" : ""}" stroke-dasharray="${(ring * r.score_pct) / 100} ${ring}" transform="rotate(-90 50 50)"/><text x="50" y="57" text-anchor="middle">${r.score_pct}%</text></svg>` +
       `<div><h2 tabindex="-1" data-focus>${r.passed ? `Passed the ${esc(this.track)} track` : "Keep going"}</h2><p class="muted">${r.correct} of ${r.total} correct${r.flagged ? " · this attempt cannot earn a badge" : ""}</p></div></div>` +
-      ctaHtml + missed +
+      hostHtml + ctaHtml + missed +
       (this.badgeHtml ?? (r.can_claim_badge ? claim : "")) +
       // The opt-in form exists only when the Leads module is on (consent_text is null otherwise).
       (r.consent_text === null
@@ -331,7 +358,7 @@ export class KenlyQuiz extends HTMLElement {
         this.render();
         this.track = el.dataset.t as Track;
         const utm = Object.fromEntries([...new URLSearchParams(location.search)].filter(([k]) => k.startsWith("utm_")).map(([k, v]) => [k.slice(4), v.slice(0, 200)]));
-        this.s = await this.call<StartSessionResponse>("/v1/sessions", { quiz: this.quizRef, track: this.track, turnstile: await this.turnstile(), utm, ...(this.extraTime ? { extra_time: true } : {}) });
+        this.s = await this.call<StartSessionResponse>("/v1/sessions", { quiz: this.quizRef, track: this.track, turnstile: await this.turnstile(), utm, ...(this.extraTime ? { extra_time: true } : {}), ...(this.hostSlug ? { host: this.hostSlug } : {}), ...(this.hostSlug && this.returnTo ? { return_url: this.returnTo } : {}) });
         Object.assign(this, { i: 0, picked: null, verdict: undefined, busy: false, shownAt: Date.now(), clockFrom: Date.now() });
         this.emit("start", { track: this.track, total: this.s.total });
         this.render();
@@ -360,6 +387,13 @@ export class KenlyQuiz extends HTMLElement {
           this.emit("complete", { scorePct: r.score_pct, band: r.band, passed: r.passed, track: this.track });
           this.render();
         }
+      } else if (a === "hcta" || a === "hcopy" || a === "hnext" || a === "hback") {
+        if (a === "hcopy") {
+          await navigator.clipboard?.writeText(this.result?.host?.recommendation?.value ?? "");
+          el.textContent = "Copied";
+        }
+        this.beacon("host_click", { kind: { hcta: "recommendation", hcopy: "recommendation", hnext: "next_badge", hback: "return" }[a]! });
+        this.emit("host-click", { kind: a, href: (el as HTMLAnchorElement).href ?? null });
       } else if (a === "cta" || a === "copy") {
         if (a === "copy") {
           await navigator.clipboard?.writeText(this.result?.cta?.value ?? "");
