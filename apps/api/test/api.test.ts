@@ -270,6 +270,23 @@ describe("a full attempt", () => {
     await answerAll(second);
     const r = (await (await req(`/v1/sessions/${second.session_id}/complete`, { body: {}, token: second.token })).json()) as Record<string, unknown>;
     expect(r).toMatchObject({ score_pct: 100, flagged: true, can_claim_badge: false });
+    const info = r.flag_info as { reasons: { code: string; message: string }[]; retry_at: string };
+    expect(info.reasons.map((x) => x.code)).toEqual(["cooldown"]);
+    expect(info.reasons[0]!.message).toMatch(/within 10 minutes/);
+    // The wait counts from the latest start on this track (the second attempt).
+    const [row] = await sql<{ started_at: Date }[]>`select started_at from sessions where id = ${second.session_id}`;
+    expect(Math.abs(new Date(info.retry_at).getTime() - (row!.started_at.getTime() + 600_000))).toBeLessThan(1000);
+  });
+
+  it("names too-fast answering and gives no flag info on a clean attempt", async () => {
+    const s = await start("Expert");
+    await answerAll(s, [], 300);
+    const r = (await (await req(`/v1/sessions/${s.session_id}/complete`, { body: {}, token: s.token })).json()) as { flag_info: { reasons: { code: string }[] } };
+    expect(r.flag_info.reasons.map((x) => x.code)).toEqual(["too_fast"]);
+    const ok = await start("Beginner", "10.9.9.9");
+    await answerAll(ok);
+    const c = (await (await req(`/v1/sessions/${ok.session_id}/complete`, { body: {}, token: ok.token })).json()) as { flagged: boolean; flag_info: unknown };
+    expect(c).toMatchObject({ flagged: false, flag_info: null });
   });
 
   it("refuses failing scores a badge but still gives the diagnostic", async () => {

@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import "../src/widget";
+import { flagHtml } from "../src/widget";
 
 const meta = { tenant: "acme", tenant_name: "Acme", quiz: "env", title: "Env <Mastery>", description: null, product_name: "Env", product_url: "https://x", brand_color: "#4F46E5", logo_url: null, tracks: [{ track: "Beginner", questions: 2 }], pass_mark: 80, turnstile_site_key: null, listed: true };
 const start = { session_id: "11111111-1111-4111-8111-111111111111", token: "kns_x", expires_at: "", total: 2, questions: [
@@ -250,5 +250,15 @@ describe("<kenly-quiz>", () => {
     expect(opts[0]!.innerHTML).toBe("<code>docker ps</code>");
     expect(opts[1]!.querySelector("b")).toBeNull();
     Object.assign(q0, saved);
+  });
+
+  it("says why a flagged attempt can't earn a badge and when to try again", () => {
+    const now = new Date("2026-12-19T06:00:00Z");
+    const html = flagHtml({ flagged: true, flag_info: { reasons: [{ code: "cooldown", message: "Started <again> within 10 minutes." }], retry_at: "2026-12-19T06:09:00Z" } }, now);
+    expect(html).toContain("This attempt can't earn a badge");
+    expect(html).toContain("Started &#60;again&#62; within 10 minutes.");
+    expect(html).toMatch(/A new attempt can earn a badge after .*9/);
+    expect(flagHtml({ flagged: true, flag_info: { reasons: [], retry_at: null } }, now)).toContain("You can try again now.");
+    expect(flagHtml({ flagged: false, flag_info: null })).toBe("");
   });
 });
