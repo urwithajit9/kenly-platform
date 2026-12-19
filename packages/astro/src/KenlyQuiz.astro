@@ -1,0 +1,15 @@
+---
+// <KenlyQuiz quiz="kenly/env-and-secrets" mode="modal" label="Test your knowledge" />
+import { quizAttrs } from "./core.js";
+interface Props {
+  quiz: string;
+  mode?: "inline" | "modal";
+  label?: string;
+  theme?: "auto" | "dark" | "light";
+  accent?: string;
+  host?: string;
+}
+const attrs = quizAttrs({ host: import.meta.env.KENLY_HOST || undefined, ...Astro.props });
+const hosted = `https://kenly.dev/q/${attrs.quiz}${attrs.host ? `?host=${encodeURIComponent(attrs.host)}` : ""}`;
+---
+<kenly-quiz {...attrs}><noscript><a href={hosted}>{attrs.label ?? "Take the quiz on Kenly"}</a></noscript></kenly-quiz>
