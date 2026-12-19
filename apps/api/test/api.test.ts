@@ -763,7 +763,7 @@ describe("hosts (plan 6)", () => {
   beforeAll(async () => {
     await sql`insert into tenants (id, name, slug) values (${HOST_ID}, 'evnx', 'evnx') on conflict do nothing`;
     await sql`insert into products (tenant_id, name, target_url, domain, allowed_origins)
-      values (${HOST_ID}, 'evnx', 'https://evnx.dev', 'evnx.dev', array['https://evnx.dev','https://docs.evnx.dev'])`;
+      values (${HOST_ID}, 'evnx', 'https://evnx.dev', 'evnx.dev', array['https://evnx.dev','https://www.evnx.dev','https://docs.evnx.dev'])`;
     // A host may place only listed quizzes (or its own); the next badge is a second listed quiz.
     await sql`update quizzes set directory_status = 'listed' where id = ${QUIZ_ID}`;
     const [next] = await sql<{ id: string }[]>`
@@ -820,6 +820,9 @@ describe("hosts (plan 6)", () => {
     expect(ok.status).toBe(200);
     expect(await ok.json()).toEqual({ name: "evnx", domain: "docs.evnx.dev", return_url: "https://docs.evnx.dev/getting-started" });
     expect((await req(`/v1/hosts/evnx?quiz=${quiz}&return=${encodeURIComponent("https://evil.example/")}`)).status).toBe(404);
+    // A www. site shows the bare domain on the badge.
+    const www = await req(`/v1/hosts/evnx?quiz=${quiz}&return=${encodeURIComponent("https://www.evnx.dev/")}`);
+    expect(await www.json()).toEqual({ name: "evnx", domain: "evnx.dev", return_url: "https://www.evnx.dev/" });
     expect((await req(`/v1/hosts/nobody?quiz=${quiz}&return=${encodeURIComponent("https://evnx.dev/")}`)).status).toBe(404);
 
     // Started from kenly.dev's hosted page: the return address decides the domain on the badge.
