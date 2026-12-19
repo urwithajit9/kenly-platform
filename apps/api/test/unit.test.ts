@@ -123,3 +123,16 @@ describe("email templates", () => {
     expect(ready.html).toContain('src="https://api.kenly.dev/v1/verify/kn_a/badge.png"');
   });
 });
+
+describe("Supabase auth email templates", () => {
+  it("keep Supabase's placeholders and the Kenly frame", async () => {
+    const { authEmailTemplates } = await import("../src/core/email-templates");
+    const t = authEmailTemplates("https://kenly.dev");
+    for (const { subject, html } of Object.values(t)) {
+      expect(subject).toMatch(/Kenly/);
+      expect(html.match(/\{\{ \.ConfirmationURL \}\}/g)?.length).toBe(2);
+      expect(html).toContain("https://kenly.dev/icon-192.png");
+    }
+    expect(t.email_change.html).toContain("{{ .NewEmail }}");
+  });
+});
