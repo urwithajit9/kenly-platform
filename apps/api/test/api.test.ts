@@ -764,9 +764,15 @@ describe("hosts (plan 6)", () => {
     await sql`insert into tenants (id, name, slug) values (${HOST_ID}, 'evnx', 'evnx') on conflict do nothing`;
     await sql`insert into products (tenant_id, name, target_url, domain, allowed_origins)
       values (${HOST_ID}, 'evnx', 'https://evnx.dev', 'evnx.dev', array['https://evnx.dev','https://docs.evnx.dev'])`;
+    // A host may place only listed quizzes (or its own); the next badge is a second listed quiz.
+    await sql`update quizzes set directory_status = 'listed' where id = ${QUIZ_ID}`;
+    const [next] = await sql<{ id: string }[]>`
+      insert into quizzes (tenant_id, product_id, title, slug, status, directory_status)
+      select tenant_id, product_id, 'Env Next', 'env-next', 'published', 'listed' from quizzes where id = ${QUIZ_ID}
+      returning id`;
     await sql`insert into host_placements (tenant_id, quiz_id, headline, body, cta_type, cta_label, cta_value, next_quiz_ids)
       values (${HOST_ID}, ${QUIZ_ID}, 'Try evnx', 'Validate and scan .env files.', 'command', 'Install',
-        'curl -fsSL https://evnx.dev/install.sh | bash', array[${QUIZ_ID}]::uuid[])`;
+        'curl -fsSL https://evnx.dev/install.sh | bash', array[${next!.id}]::uuid[])`;
   });
 
   it("lets a host embed another workspace's quiz from its own domains only", async () => {
@@ -787,7 +793,7 @@ describe("hosts (plan 6)", () => {
     };
     expect(done.host.domain).toBe("evnx.dev");
     expect(done.host.recommendation).toMatchObject({ type: "command", value: "curl -fsSL https://evnx.dev/install.sh | bash" });
-    expect(done.host.next).toEqual([{ quiz: "acme/env-mastery", title: expect.any(String) }]);
+    expect(done.host.next).toEqual([{ quiz: "acme/env-next", title: "Env Next" }]);
 
     const issued = await claimBadge(s, "Host Tester", "host-tester@example.com");
     expect(issued.status).toBe(201);

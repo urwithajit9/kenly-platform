@@ -12,14 +12,18 @@ The questions stay Kenly's. Badges earned through a host read **"Kenly · taken 
 
 | You need | Example |
 |---|---|
-| A Kenly workspace for the host. Sign up at kenly.dev/app and run the setup wizard. | slug `evnx` |
-| The host's domains, as allowed domains on the workspace's product | `https://evnx.dev`, `https://docs.evnx.dev` |
+| A Kenly workspace for the host. Sign up at kenly.dev/app; the first form asks for the name, address and product website. | slug `evnx`, website `https://evnx.dev` |
+| The host's domains, as allowed domains on the workspace's product. The signup website is added for you; add the others in Settings. | `https://evnx.dev`, `https://docs.evnx.dev` |
 | The quizzes to host: a domain quiz first, then the tool quiz as the next badge | `kenly/env-and-secrets`, then `kenly/evnx-cli` |
 | A recommendation: headline, one line, and a link or a command | "Try evnx", "Validate and scan your .env files.", `curl -fsSL https://evnx.dev/install.sh \| bash` |
 
 ## 2. Add the placements
 
-Until the admin page exists (plan 6, phase 1b), staff add placements with SQL, run as the service role in the Supabase SQL editor. Add **one placement per quiz the host runs**, including each next badge, so the host's card and "taken on" also apply there.
+Open **kenly.dev/app → Hosting**. For each quiz the host runs, choose the quiz, write the card (headline, one line, a link or a command) and tick up to three next badges. Add **one placement per quiz the host runs**, including each next badge, so the host's card and "taken on" also apply there. The page then shows the link and the embed code to paste into the site, and 30-day numbers.
+
+Only the host's own quizzes, and quizzes listed in the directory, can be hosted (the database refuses others).
+
+The same placements in SQL, for staff (run in the Supabase SQL editor):
 
 ```sql
 -- Placement 1: the domain quiz, with the tool quiz as the next badge.
