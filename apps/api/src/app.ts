@@ -31,6 +31,8 @@ export function createApp(makeDeps: (env: Bindings) => Deps) {
       c.set("clientHash", await clientHash(c.env.CLIENT_HASH_SECRET, ip, c.req.header("user-agent") ?? ""));
       await next();
       c.header("x-content-type-options", "nosniff");
+      c.header("strict-transport-security", "max-age=31536000; includeSubDomains");
+      c.header("referrer-policy", "no-referrer");
     } finally {
       // Workers can't reuse a socket opened by another request, so each request gets its own pool
       // (Hyperdrive keeps the real connections warm) and closes it once the response is sent.
