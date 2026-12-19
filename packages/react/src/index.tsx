@@ -4,7 +4,16 @@ export interface QuizResult { scorePct: number; band: "<60" | "60-79" | "80+"; p
 export interface KenlyQuizProps {
   /** "tenant-slug/quiz-slug" */
   quiz: string;
-  mode?: "inline" | "modal" | "page";
+  /** "nudge": a corner card offers the quiz after `delay` seconds; closing it snoozes it for `snoozeDays`. */
+  mode?: "inline" | "modal" | "page" | "nudge";
+  /** A host running the quiz on its own site (plan 6). */
+  host?: string;
+  /** Nudge mode: seconds before the card appears (default 5). */
+  delay?: number;
+  /** Nudge mode: the card's question (default "How well do you know <quiz title>?"). */
+  teaser?: string;
+  /** Nudge mode: days a closed card stays away (default 30). */
+  snoozeDays?: number;
   theme?: "auto" | "dark" | "light";
   accent?: string;
   label?: string;
@@ -33,7 +42,7 @@ function ensureScript(src: string): Promise<void> {
   return loading;
 }
 
-export function KenlyQuiz({ quiz, mode = "inline", theme = "auto", accent, label, src = DEFAULT_SRC, api, onStart, onComplete, onCtaClick, onBadge }: KenlyQuizProps) {
+export function KenlyQuiz({ quiz, mode = "inline", theme = "auto", accent, label, host, delay, teaser, snoozeDays, src = DEFAULT_SRC, api, onStart, onComplete, onCtaClick, onBadge }: KenlyQuizProps) {
   const ref = useRef<HTMLElement>(null);
   const handlers = useRef({ onStart, onComplete, onCtaClick, onBadge });
   handlers.current = { onStart, onComplete, onCtaClick, onBadge };
@@ -54,10 +63,14 @@ export function KenlyQuiz({ quiz, mode = "inline", theme = "auto", accent, label
     return () => listeners.forEach((off) => off());
   }, []);
 
-  const hosted = `https://kenly.dev/q/${quiz}`;
+  const hosted = `https://kenly.dev/q/${quiz}${host ? `?host=${encodeURIComponent(host)}` : ""}`;
   return createElement(
     "kenly-quiz",
-    { ref, quiz, mode, theme, accent, label, api },
+    {
+      ref, quiz, mode, theme, accent, label, api, host, teaser,
+      ...(delay !== undefined ? { delay: String(delay) } : {}),
+      ...(snoozeDays !== undefined ? { "snooze-days": String(snoozeDays) } : {}),
+    },
     createElement("noscript", null, createElement("a", { href: hosted }, "Take the quiz on Kenly")),
   );
 }

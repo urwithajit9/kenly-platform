@@ -31,6 +31,30 @@ export function flagHtml(r: Pick<CompleteResponse, "flagged" | "flag_info">, now
   return `<div class="flag" role="note"><b>This attempt can't earn a badge</b>${items ? `<ul>${items}</ul>` : ""}<p>${esc(when)}</p></div>`;
 }
 
+/**
+ * Nudge mode: a small corner card that offers the quiz after a delay. A visitor who closes it
+ * is not asked again for `snooze-days` (default 30); "Don't show again" stops it for good.
+ * Kept in the visitor's own browser (localStorage), per quiz; nothing is sent anywhere.
+ */
+const NUDGE_KEY = (quiz: string) => `kenly:nudge:${quiz}`;
+export function nudgeAllowed(quiz: string, now = Date.now()): boolean {
+  try {
+    const v = localStorage.getItem(NUDGE_KEY(quiz));
+    if (!v) return true;
+    if (v === "never") return false;
+    return now >= Number(v);
+  } catch {
+    return true; // storage blocked: show it, it just can't be remembered
+  }
+}
+export function nudgeSnooze(quiz: string, days: number | "never", now = Date.now()) {
+  try {
+    localStorage.setItem(NUDGE_KEY(quiz), days === "never" ? "never" : String(now + days * 86_400_000));
+  } catch {
+    /* storage blocked */
+  }
+}
+
 export class KenlyQuiz extends HTMLElement {
   static observedAttributes = ["theme", "accent"];
   private root: ShadowRoot;
@@ -56,6 +80,9 @@ export class KenlyQuiz extends HTMLElement {
   private claimEmail = "";
   private extraTime = false;
   private sponsorDone = new Set<string>();
+  /** Nudge mode: the corner card is showing, and the timer that brings it in. */
+  private nudgeOn = false;
+  private nudgeTimer?: ReturnType<typeof setTimeout>;
 
   // Frameworks such as React 19 set unknown props as properties; mirror them to attributes.
   set quiz(v: string) { this.setAttribute("quiz", v); }
@@ -65,6 +92,8 @@ export class KenlyQuiz extends HTMLElement {
   set label(v: string) { if (v) this.setAttribute("label", v); }
   set theme(v: string) { this.setAttribute("theme", v); }
   set accent(v: string) { if (v) this.setAttribute("accent", v); }
+  set delay(v: string | number) { this.setAttribute("delay", String(v)); }
+  set teaser(v: string) { if (v) this.setAttribute("teaser", v); }
 
   constructor() {
     super();
@@ -141,11 +170,40 @@ export class KenlyQuiz extends HTMLElement {
     try {
       this.meta = await this.call<QuizMeta>(`/v1/quizzes/${this.quizRef}`);
       this.applyTheme();
+      if (this.displayMode === "nudge") return this.scheduleNudge();
       this.beacon("quiz_view");
       this.render();
     } catch {
+      if (this.displayMode === "nudge") return; // a nudge that cannot load simply never appears
       this.paint(`<p>The quiz could not load here. <a href="${esc(this.hostedUrl)}" target="_blank" rel="noopener">Open it on Kenly</a>.</p>`);
     }
+  }
+
+  private scheduleNudge() {
+    if (!nudgeAllowed(this.quizRef)) return;
+    const secs = Math.max(0, Number(this.getAttribute("delay") ?? 5) || 0);
+    this.nudgeTimer = setTimeout(() => {
+      if (!this.isConnected || this.open) return;
+      this.nudgeOn = true;
+      this.beacon("quiz_view"); // counted when it is actually seen
+      this.render();
+      this.emit("nudge", { quiz: this.quizRef });
+    }, secs * 1000);
+  }
+  private get snoozeDays() {
+    const n = Number(this.getAttribute("snooze-days") ?? 30);
+    return Number.isFinite(n) && n >= 0 ? n : 30;
+  }
+  private nudgeHtml() {
+    const title = this.meta?.title ?? "this topic";
+    const tracks = this.meta?.tracks ?? [];
+    const qs = tracks.map((t) => t.questions);
+    const range = qs.length ? (Math.min(...qs) === Math.max(...qs) ? `${qs[0]} questions` : `${Math.min(...qs)}–${Math.max(...qs)} questions`) : "";
+    const teaser = this.getAttribute("teaser") ?? `How well do you know ${title}?`;
+    return `<aside class="nudge" part="nudge" role="complementary" aria-label="Quiz">` +
+      `<button class="x" data-a="nudge-later" aria-label="Close">×</button>` +
+      `<b>${esc(teaser)}</b><p class="muted">${esc([range, "earn a badge you can share"].filter(Boolean).join(" · "))}</p>` +
+      `<div class="nav"><button class="btn primary" data-a="nudge-go">Take the quiz</button><button class="btn link" data-a="nudge-never">Don't show again</button></div></aside>`;
   }
 
   private paint(inner: string) {
@@ -155,6 +213,10 @@ export class KenlyQuiz extends HTMLElement {
       const label = this.getAttribute("label") ?? "Test your knowledge";
       html = `<button class="btn primary" data-a="open">${esc(label)}</button>` +
         (this.open ? `<div class="back" data-a="close"></div><div class="sheet" role="dialog" aria-modal="true" aria-label="${esc(this.meta?.title ?? "Quiz")}"><button class="x" data-a="close" aria-label="Close">×</button>${body}</div>` : "");
+    } else if (this.displayMode === "nudge") {
+      html = this.open
+        ? `<div class="back" data-a="close"></div><div class="sheet" role="dialog" aria-modal="true" aria-label="${esc(this.meta?.title ?? "Quiz")}"><button class="x" data-a="close" aria-label="Close">×</button>${body}</div>`
+        : this.nudgeOn ? this.nudgeHtml() : "";
     } else html = body;
     this.root.innerHTML = `<style>${CSS}</style>${html}<slot></slot>`;
     this.root.querySelectorAll<HTMLElement>("[data-a]").forEach((el) => el.addEventListener("click", (e) => this.act(el.dataset.a!, el, e)));
@@ -213,6 +275,7 @@ export class KenlyQuiz extends HTMLElement {
     }, 1000);
   }
   disconnectedCallback() {
+    clearTimeout(this.nudgeTimer);
     clearInterval(this.tick);
     clearTimeout(this.advance);
   }
@@ -367,6 +430,18 @@ export class KenlyQuiz extends HTMLElement {
   private async act(a: string, el: HTMLElement, e: Event) {
     try {
       if (a === "open") (this.open = true), this.render();
+      else if (a === "nudge-go") {
+        // Engaged: not offered again for the snooze period, whatever happens next.
+        nudgeSnooze(this.quizRef, this.snoozeDays);
+        this.nudgeOn = false;
+        this.open = true;
+        this.render();
+      } else if (a === "nudge-later" || a === "nudge-never") {
+        nudgeSnooze(this.quizRef, a === "nudge-never" ? "never" : this.snoozeDays);
+        this.nudgeOn = false;
+        this.render();
+        this.emit("nudge-dismiss", { quiz: this.quizRef, forever: a === "nudge-never" });
+      }
       else if (a === "close") (this.open = false), this.render();
       else if (a === "start") {
         this.busy = true;

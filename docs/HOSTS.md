@@ -62,7 +62,10 @@ Load the script once per page (or once in the layout):
 |---|---|
 | A quiz page, inline | `<kenly-quiz quiz="kenly/env-and-secrets" host="evnx" mode="inline"></kenly-quiz>` |
 | A button that opens a dialog | `<kenly-quiz quiz="kenly/evnx-cli" host="evnx" mode="modal" label="Test your evnx skills"></kenly-quiz>` |
+| A corner card that offers the quiz after a few seconds (landing pages, blog posts) | `<kenly-quiz quiz="kenly/env-and-secrets" host="evnx" mode="nudge" delay="5"></kenly-quiz>` |
 | A plain link (README, email, GitBook) | `https://kenly.dev/q/kenly/env-and-secrets?host=evnx&return=https%3A%2F%2Fevnx.dev` |
+
+**Nudge mode.** The card appears `delay` seconds after the page loads (default 5), bottom-right (full width on phones), and opens the quiz in a dialog. Closing it, or taking the quiz, keeps it away for `snooze-days` (default 30); "Don't show again" stops it for good. This is kept in the visitor's browser per quiz; nothing is sent. `teaser` changes the card's question. The quiz view is counted when the card is seen, not when the page loads.
 
 **What `host` does:**
 - **Embedded tags** (inline, dialog): the API accepts `host` only when the page is on one of the host's domains.

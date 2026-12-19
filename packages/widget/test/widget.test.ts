@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { flagHtml } from "../src/widget";
+import { flagHtml, nudgeAllowed, nudgeSnooze } from "../src/widget";
 
 const meta = { tenant: "acme", tenant_name: "Acme", quiz: "env", title: "Env <Mastery>", description: null, product_name: "Env", product_url: "https://x", brand_color: "#4F46E5", logo_url: null, tracks: [{ track: "Beginner", questions: 2 }], pass_mark: 80, turnstile_site_key: null, listed: true };
 const start = { session_id: "11111111-1111-4111-8111-111111111111", token: "kns_x", expires_at: "", total: 2, questions: [
@@ -260,5 +260,63 @@ describe("<kenly-quiz>", () => {
     expect(html).toMatch(/A new attempt can earn a badge after .*9/);
     expect(flagHtml({ flagged: true, flag_info: { reasons: [], retry_at: null } }, now)).toContain("You can try again now.");
     expect(flagHtml({ flagged: false, flag_info: null })).toBe("");
+  });
+
+  it("nudge mode: offers the quiz in a corner card after the delay, then opens it", async () => {
+    localStorage.clear();
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    const el = document.createElement("kenly-quiz");
+    el.setAttribute("quiz", "acme/env");
+    el.setAttribute("api", "https://api.test");
+    el.setAttribute("mode", "nudge");
+    el.setAttribute("delay", "5");
+    document.body.appendChild(el);
+    await vi.advanceTimersByTimeAsync(10); // quiz loads
+    expect(el.shadowRoot!.querySelector(".nudge")).toBeNull();
+    expect(calls.some((c) => c.url.includes("/beacons"))).toBe(false); // not seen yet
+    await vi.advanceTimersByTimeAsync(5000);
+    const card = $(el, ".nudge");
+    expect(card.textContent).toContain("How well do you know Env <Mastery>?");
+    expect(card.textContent).toContain("2 questions");
+    expect(card.innerHTML).not.toContain("<Mastery>"); // escaped
+    $(el, '[data-a="nudge-go"]').click();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(el.shadowRoot!.querySelector(".nudge")).toBeNull();
+    expect($(el, ".sheet [role=dialog], .sheet").textContent).toContain("Pick a track");
+    expect(nudgeAllowed("acme/env")).toBe(false); // engaged: not offered again for 30 days
+    vi.useRealTimers();
+  });
+
+  it("nudge mode: closing snoozes for 30 days, 'Don't show again' for good", async () => {
+    localStorage.clear();
+    const now = Date.UTC(2026, 11, 20);
+    nudgeSnooze("a/q", 30, now);
+    expect(nudgeAllowed("a/q", now + 29 * 86_400_000)).toBe(false);
+    expect(nudgeAllowed("a/q", now + 31 * 86_400_000)).toBe(true);
+    nudgeSnooze("a/q", "never", now);
+    expect(nudgeAllowed("a/q", now + 3650 * 86_400_000)).toBe(false);
+
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    const el = document.createElement("kenly-quiz");
+    el.setAttribute("quiz", "acme/env");
+    el.setAttribute("api", "https://api.test");
+    el.setAttribute("mode", "nudge");
+    el.setAttribute("delay", "0");
+    document.body.appendChild(el);
+    await vi.advanceTimersByTimeAsync(10);
+    $(el, '[data-a="nudge-later"]').click();
+    expect(el.shadowRoot!.querySelector(".nudge")).toBeNull();
+    expect(nudgeAllowed("acme/env")).toBe(false);
+    // A snoozed visitor never sees it on the next page.
+    document.body.innerHTML = "";
+    const again = document.createElement("kenly-quiz");
+    again.setAttribute("quiz", "acme/env");
+    again.setAttribute("api", "https://api.test");
+    again.setAttribute("mode", "nudge");
+    again.setAttribute("delay", "0");
+    document.body.appendChild(again);
+    await vi.advanceTimersByTimeAsync(10);
+    expect(again.shadowRoot!.querySelector(".nudge")).toBeNull();
+    vi.useRealTimers();
   });
 });
