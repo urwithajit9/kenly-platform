@@ -16,6 +16,21 @@ declare global {
   }
 }
 
+/** Why a flagged attempt cannot earn a badge, and when to try again (in the reader's time zone). */
+export function flagHtml(r: Pick<CompleteResponse, "flagged" | "flag_info">, now = new Date()): string {
+  if (!r.flagged) return "";
+  const f = r.flag_info;
+  const items = (f?.reasons ?? []).map((x) => `<li>${esc(x.message)}</li>`).join("");
+  let when = "You can try again now.";
+  if (f?.retry_at) {
+    const t = new Date(f.retry_at);
+    const sameDay = t.toDateString() === now.toDateString();
+    const time = t.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+    when = `A new attempt can earn a badge after ${sameDay ? time : `${t.toLocaleDateString([], { month: "short", day: "numeric" })}, ${time}`}.`;
+  }
+  return `<div class="flag" role="note"><b>This attempt can't earn a badge</b>${items ? `<ul>${items}</ul>` : ""}<p>${esc(when)}</p></div>`;
+}
+
 export class KenlyQuiz extends HTMLElement {
   static observedAttributes = ["theme", "accent"];
   private root: ShadowRoot;
@@ -302,8 +317,8 @@ export class KenlyQuiz extends HTMLElement {
       : `<form data-f="claim" class="f"><label>Name on your badge<input name="n" required maxlength="60" autocomplete="name" value="${esc(this.claimName)}"></label><label>Email, to confirm it is you<input name="e" type="email" required autocomplete="email" value="${esc(this.claimEmail)}"></label><button class="btn primary" ${this.busy ? "disabled" : ""}>Email me a code</button><p class="tiny">We email a six-digit code and then a private link to manage the badge. The badge never shows your email. It says what happened: track, score, questions and date; it is not a certification.</p></form>`;
     return (
       `<div class="res"><svg viewBox="0 0 100 100" width="96" height="96" aria-hidden="true"><circle cx="50" cy="50" r="42" class="rb"/><circle cx="50" cy="50" r="42" class="rf ${r.passed ? "p" : ""}" stroke-dasharray="${(ring * r.score_pct) / 100} ${ring}" transform="rotate(-90 50 50)"/><text x="50" y="57" text-anchor="middle">${r.score_pct}%</text></svg>` +
-      `<div><h2 tabindex="-1" data-focus>${r.passed ? `Passed the ${esc(this.track)} track` : "Keep going"}</h2><p class="muted">${r.correct} of ${r.total} correct${r.flagged ? " · this attempt cannot earn a badge" : ""}</p></div></div>` +
-      hostHtml + ctaHtml + missed +
+      `<div><h2 tabindex="-1" data-focus>${r.passed ? `Passed the ${esc(this.track)} track` : "Keep going"}</h2><p class="muted">${r.correct} of ${r.total} correct</p></div></div>` +
+      flagHtml(r) + hostHtml + ctaHtml + missed +
       (this.badgeHtml ?? (r.can_claim_badge ? claim : "")) +
       // The opt-in form exists only when the Leads module is on (consent_text is null otherwise).
       (r.consent_text === null

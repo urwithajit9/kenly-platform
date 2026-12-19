@@ -137,3 +137,56 @@ export function webhookFailedEmail(o: { webOrigin: string; url: string; attempts
     }),
   };
 }
+
+/**
+ * Supabase Auth's own emails (sign-in link, first sign-in, invitation, email change), in the same
+ * frame as Kenly's emails. Supabase fills the {{ .X }} placeholders when it sends them. Generated
+ * into supabase/templates/ by `pnpm auth-emails`; paste each into Authentication → Emails → Templates.
+ */
+export function authEmailTemplates(webOrigin: string): Record<"magic_link" | "confirmation" | "invite" | "email_change", { subject: string; html: string }> {
+  const url = "{{ .ConfirmationURL }}";
+  const ignore = small("If you did not ask for this, ignore this email. Nothing changes without the link.");
+  const fallback = small(`Button not working? Copy this address into your browser:<br><span style="word-break:break-all;">${url}</span>`);
+  return {
+    magic_link: {
+      subject: "Your Kenly sign-in link",
+      html: layout({
+        webOrigin,
+        preheader: "Sign in to your Kenly workspace. The link works once and expires soon.",
+        heading: "Sign in to Kenly",
+        body: p("Use this button to sign in to your workspace. No password needed.") + button(url, "Sign in to Kenly") +
+          small("The link works once and expires in one hour.") + fallback + ignore,
+      }),
+    },
+    confirmation: {
+      subject: "Confirm your email for Kenly",
+      html: layout({
+        webOrigin,
+        preheader: "Confirm your email to finish signing in to Kenly.",
+        heading: "Welcome to Kenly",
+        body: p("Confirm your email to finish signing in. Then you can create a workspace and run quizzes on your docs, free for every product.") +
+          button(url, "Confirm and sign in") + small("The link works once and expires in one hour.") + fallback + ignore,
+      }),
+    },
+    invite: {
+      subject: "You are invited to a Kenly workspace",
+      html: layout({
+        webOrigin,
+        preheader: "Accept the invitation to join a Kenly workspace.",
+        heading: "You are invited",
+        body: p("Someone added you to their Kenly workspace. Accept to sign in and see its quizzes.") +
+          button(url, "Accept invitation") + fallback + ignore,
+      }),
+    },
+    email_change: {
+      subject: "Confirm your new email for Kenly",
+      html: layout({
+        webOrigin,
+        preheader: "Confirm the new email address on your Kenly account.",
+        heading: "Confirm your new email",
+        body: p("Confirm that <b>{{ .NewEmail }}</b> should replace <b>{{ .Email }}</b> for signing in to Kenly.") +
+          button(url, "Confirm new email") + fallback + ignore,
+      }),
+    },
+  };
+}

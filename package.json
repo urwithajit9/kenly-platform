@@ -14,7 +14,8 @@
     "db:test": "scripts/db-test.sh",
     "size": "pnpm --filter @kenly/widget size",
     "validate-questions": "tsx scripts/validate-questions.ts",
-    "moderate": "tsx scripts/moderate.ts"
+    "moderate": "tsx scripts/moderate.ts",
+    "auth-emails": "tsx scripts/gen-auth-emails.ts"
   },
   "devDependencies": {
     "postgres": "^3.4.11",

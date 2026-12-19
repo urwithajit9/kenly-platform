@@ -28,6 +28,13 @@ In the Supabase dashboard (**Project Settings**):
 
 In **Authentication → URL Configuration**, set Site URL to `https://kenly.dev` and add `https://kenly.dev/app` (and staging URLs) to Redirect URLs.
 
+**Sign-in emails.** Supabase's built-in mailer sends about 2 emails an hour for the whole project, which blocks sign-ups. Send them through Resend instead:
+
+1. Resend → API Keys → create `supabase-auth` with **Sending access** for `kenly.dev` only.
+2. Authentication → Emails → **SMTP Settings** → enable custom SMTP: sender `noreply@kenly.dev`, name `Kenly`, host `smtp.resend.com`, port `465`, username `resend`, password = that key.
+3. Authentication → **Rate Limits** → emails per hour: `30` (editable once custom SMTP is on).
+4. Authentication → Emails → **Templates**: for Magic Link, Confirm signup, Invite user and Change email address, paste the subject and the HTML from `supabase/templates/` (run `pnpm auth-emails` to regenerate them; it prints the subjects). They use the same frame as Kenly's own emails.
+
 ## 3. DNS
 
 Workers and Pages custom domains create their records when you deploy, as long as the zone is on Cloudflare. After the first deploy, check:

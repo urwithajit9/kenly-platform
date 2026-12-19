@@ -270,6 +270,23 @@ describe("a full attempt", () => {
     await answerAll(second);
     const r = (await (await req(`/v1/sessions/${second.session_id}/complete`, { body: {}, token: second.token })).json()) as Record<string, unknown>;
     expect(r).toMatchObject({ score_pct: 100, flagged: true, can_claim_badge: false });
+    const info = r.flag_info as { reasons: { code: string; message: string }[]; retry_at: string };
+    expect(info.reasons.map((x) => x.code)).toEqual(["cooldown"]);
+    expect(info.reasons[0]!.message).toMatch(/within 10 minutes/);
+    // The wait counts from the latest start on this track (the second attempt).
+    const [row] = await sql<{ started_at: Date }[]>`select started_at from sessions where id = ${second.session_id}`;
+    expect(Math.abs(new Date(info.retry_at).getTime() - (row!.started_at.getTime() + 600_000))).toBeLessThan(1000);
+  });
+
+  it("names too-fast answering and gives no flag info on a clean attempt", async () => {
+    const s = await start("Expert");
+    await answerAll(s, [], 300);
+    const r = (await (await req(`/v1/sessions/${s.session_id}/complete`, { body: {}, token: s.token })).json()) as { flag_info: { reasons: { code: string }[] } };
+    expect(r.flag_info.reasons.map((x) => x.code)).toEqual(["too_fast"]);
+    const ok = await start("Beginner", "10.9.9.9");
+    await answerAll(ok);
+    const c = (await (await req(`/v1/sessions/${ok.session_id}/complete`, { body: {}, token: ok.token })).json()) as { flagged: boolean; flag_info: unknown };
+    expect(c).toMatchObject({ flagged: false, flag_info: null });
   });
 
   it("refuses failing scores a badge but still gives the diagnostic", async () => {
@@ -746,10 +763,16 @@ describe("hosts (plan 6)", () => {
   beforeAll(async () => {
     await sql`insert into tenants (id, name, slug) values (${HOST_ID}, 'evnx', 'evnx') on conflict do nothing`;
     await sql`insert into products (tenant_id, name, target_url, domain, allowed_origins)
-      values (${HOST_ID}, 'evnx', 'https://evnx.dev', 'evnx.dev', array['https://evnx.dev','https://docs.evnx.dev'])`;
+      values (${HOST_ID}, 'evnx', 'https://evnx.dev', 'evnx.dev', array['https://evnx.dev','https://www.evnx.dev','https://docs.evnx.dev'])`;
+    // A host may place only listed quizzes (or its own); the next badge is a second listed quiz.
+    await sql`update quizzes set directory_status = 'listed' where id = ${QUIZ_ID}`;
+    const [next] = await sql<{ id: string }[]>`
+      insert into quizzes (tenant_id, product_id, title, slug, status, directory_status)
+      select tenant_id, product_id, 'Env Next', 'env-next', 'published', 'listed' from quizzes where id = ${QUIZ_ID}
+      returning id`;
     await sql`insert into host_placements (tenant_id, quiz_id, headline, body, cta_type, cta_label, cta_value, next_quiz_ids)
       values (${HOST_ID}, ${QUIZ_ID}, 'Try evnx', 'Validate and scan .env files.', 'command', 'Install',
-        'curl -fsSL https://evnx.dev/install.sh | bash', array[${QUIZ_ID}]::uuid[])`;
+        'curl -fsSL https://evnx.dev/install.sh | bash', array[${next!.id}]::uuid[])`;
   });
 
   it("lets a host embed another workspace's quiz from its own domains only", async () => {
@@ -770,7 +793,7 @@ describe("hosts (plan 6)", () => {
     };
     expect(done.host.domain).toBe("evnx.dev");
     expect(done.host.recommendation).toMatchObject({ type: "command", value: "curl -fsSL https://evnx.dev/install.sh | bash" });
-    expect(done.host.next).toEqual([{ quiz: "acme/env-mastery", title: expect.any(String) }]);
+    expect(done.host.next).toEqual([{ quiz: "acme/env-next", title: "Env Next" }]);
 
     const issued = await claimBadge(s, "Host Tester", "host-tester@example.com");
     expect(issued.status).toBe(201);
@@ -797,6 +820,9 @@ describe("hosts (plan 6)", () => {
     expect(ok.status).toBe(200);
     expect(await ok.json()).toEqual({ name: "evnx", domain: "docs.evnx.dev", return_url: "https://docs.evnx.dev/getting-started" });
     expect((await req(`/v1/hosts/evnx?quiz=${quiz}&return=${encodeURIComponent("https://evil.example/")}`)).status).toBe(404);
+    // A www. site shows the bare domain on the badge.
+    const www = await req(`/v1/hosts/evnx?quiz=${quiz}&return=${encodeURIComponent("https://www.evnx.dev/")}`);
+    expect(await www.json()).toEqual({ name: "evnx", domain: "evnx.dev", return_url: "https://www.evnx.dev/" });
     expect((await req(`/v1/hosts/nobody?quiz=${quiz}&return=${encodeURIComponent("https://evnx.dev/")}`)).status).toBe(404);
 
     // Started from kenly.dev's hosted page: the return address decides the domain on the badge.

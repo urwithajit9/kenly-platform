@@ -43,6 +43,8 @@ export async function resolveHost(
   if (!onKenly) domain = allowed.has(normaliseOrigin(o.pageOrigin!)) ? new URL(o.pageOrigin!).host : null;
   else if (returnUrl) domain = new URL(returnUrl).host;
   if (!domain) return null;
+  // www.evnx.dev and evnx.dev are the same site: the badge says "taken on evnx.dev".
+  domain = domain.replace(/^www\./, "");
   return { tenant_id: h.tenant_id, placement_id: h.placement_id, name: h.name, domain, return_url: returnUrl };
 }
 

@@ -380,6 +380,9 @@
           "flagged": {
             "type": "boolean"
           },
+          "flag_info": {
+            "$ref": "#/components/schemas/FlagInfo"
+          },
           "band": {
             "$ref": "#/components/schemas/Band"
           },
@@ -420,6 +423,7 @@
           "total",
           "passed",
           "flagged",
+          "flag_info",
           "band",
           "cta",
           "missed",
@@ -428,6 +432,52 @@
           "modules",
           "recommendations",
           "host"
+        ]
+      },
+      "FlagInfo": {
+        "type": [
+          "object",
+          "null"
+        ],
+        "properties": {
+          "reasons": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "code": {
+                  "$ref": "#/components/schemas/FlagCode"
+                },
+                "message": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "code",
+                "message"
+              ]
+            }
+          },
+          "retry_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          }
+        },
+        "required": [
+          "reasons",
+          "retry_at"
+        ]
+      },
+      "FlagCode": {
+        "type": "string",
+        "enum": [
+          "cooldown",
+          "too_fast",
+          "over_time",
+          "repeat_client"
         ]
       },
       "Band": {

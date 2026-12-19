@@ -16,6 +16,7 @@ import { coreMissed } from "../core/modules";
 import { allow } from "../core/ratelimit";
 import { draw, optionOrder, score, toOriginal, toShown, trackSize } from "../core/scoring";
 import { event, hostOf, loadSession, normaliseOrigin, type SessionRow } from "../core/session";
+import { flagInfo } from "../core/flags";
 import { hostResult, isHostOrigin, resolveHost } from "../core/hosts";
 import { verifyTurnstile } from "../core/turnstile";
 import { validationHook } from "../core/validate";
@@ -156,6 +157,7 @@ async function buildResult(sql: Sql, env: Bindings, s: SessionRow, flags: string
     total: s.total_questions,
     passed,
     flagged,
+    flag_info: flagged ? await flagInfo(sql, s, flags) : null,
     band: scorePct >= 80 ? "80+" : scorePct >= 60 ? "60-79" : "<60",
     cta: null,
     missed: await coreMissed(ctx),

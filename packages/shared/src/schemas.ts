@@ -163,6 +163,17 @@ export const HostResult = HostInfo.extend({
 }).openapi("HostResult");
 export type HostResult = z.infer<typeof HostResult>;
 
+/** Why a flagged attempt cannot earn a badge, and when a new attempt can. */
+export const FlagCode = z.enum(["cooldown", "too_fast", "over_time", "repeat_client"]).openapi("FlagCode");
+export const FlagInfo = z
+  .object({
+    reasons: z.array(z.object({ code: FlagCode, message: z.string() })),
+    /** Earliest time a new attempt on this track can earn a badge; null when it can right away. */
+    retry_at: z.string().datetime().nullable(),
+  })
+  .openapi("FlagInfo");
+export type FlagInfo = z.infer<typeof FlagInfo>;
+
 export const CompleteResponse = z
   .object({
     score_pct: z.number().int(),
@@ -170,6 +181,8 @@ export const CompleteResponse = z
     total: z.number().int(),
     passed: z.boolean(),
     flagged: z.boolean(),
+    /** Set when flagged: the reasons in plain words and when to try again. */
+    flag_info: FlagInfo.nullable(),
     band: Band,
     cta: Cta.nullable(),
     missed: z.array(MissedQuestion),
