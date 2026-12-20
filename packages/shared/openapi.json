@@ -1378,6 +1378,118 @@
           "name"
         ]
       },
+      "GenerateJob": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "running",
+              "done",
+              "failed"
+            ]
+          },
+          "url": {
+            "type": "string"
+          },
+          "created_at": {
+            "type": "string"
+          },
+          "markdown": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "report": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "additionalProperties": {}
+          },
+          "error": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "id",
+          "status",
+          "url",
+          "created_at",
+          "markdown",
+          "report",
+          "error"
+        ]
+      },
+      "GenerateBody": {
+        "type": "object",
+        "properties": {
+          "url": {
+            "type": "string",
+            "maxLength": 500,
+            "format": "uri"
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "tool",
+              "domain"
+            ],
+            "default": "tool"
+          },
+          "subject": {
+            "type": "string",
+            "maxLength": 120,
+            "default": ""
+          },
+          "counts": {
+            "type": "array",
+            "prefixItems": [
+              {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 60
+              },
+              {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 60
+              },
+              {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 60
+              }
+            ],
+            "minItems": 3,
+            "maxItems": 3,
+            "default": [
+              15,
+              24,
+              30
+            ]
+          },
+          "products": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "maxLength": 40
+            },
+            "maxItems": 20,
+            "default": []
+          }
+        },
+        "required": [
+          "url"
+        ]
+      },
       "LeadExportItem": {
         "type": "object",
         "properties": {
@@ -2543,6 +2655,130 @@
           },
           "403": {
             "description": "Not a member",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/admin/quizzes/{id}/generate": {
+      "post": {
+        "summary": "Draft questions for a quiz from a docs site (kenly-qgen)",
+        "security": [
+          {
+            "adminJwt": []
+          }
+        ],
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "required": true,
+            "name": "id",
+            "in": "path"
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/GenerateBody"
+              }
+            }
+          }
+        },
+        "responses": {
+          "202": {
+            "description": "Started",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GenerateJob"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not an editor, or not your site",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Daily limit reached",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Generation is not configured",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/admin/generate/{id}": {
+      "get": {
+        "summary": "Follow a generation job; the draft Markdown when done",
+        "security": [
+          {
+            "adminJwt": []
+          }
+        ],
+        "parameters": [
+          {
+            "schema": {
+              "type": "string"
+            },
+            "required": true,
+            "name": "id",
+            "in": "path"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GenerateJob"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not a member",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such job",
             "content": {
               "application/json": {
                 "schema": {

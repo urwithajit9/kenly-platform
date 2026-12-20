@@ -1,13 +1,13 @@
 // Admin actions that need server-side secrets or outbound requests. Everything else in the
 // admin app goes straight to Supabase under RLS.
 import { zValidator } from "@hono/zod-validator";
-import { ApiKeyCreateBody } from "@kenly/shared";
+import { ApiKeyCreateBody, GenerateBody, type GenerateJob } from "@kenly/shared";
 import { Hono } from "hono";
 import type { Context } from "hono";
 import type { AppEnv } from "../env";
 import { verifyAdminJwt } from "../core/auth";
 import { randomToken, sha256 } from "../core/crypto";
-import { bearer, forbidden, notFound, unauthorized } from "../core/http";
+import { ApiError, bearer, forbidden, notFound, tooMany, unauthorized } from "../core/http";
 import { validationHook } from "../core/validate";
 import { deliverOne } from "../core/webhooks";
 
@@ -78,4 +78,114 @@ admin.post("/webhooks/:id/test", async (c) => {
   await requireRole(c, w.tenant_id, ["owner", "admin"]);
   const status = await deliverOne(c.var.deps.fetch, w.url, w.secret, { type: "test", created_at: new Date().toISOString(), data: {} });
   return c.json({ status });
+});
+
+
+// ── Plan 7 phase B: draft questions from a docs site with kenly-qgen ──────────────────────────
+export const GENERATE_JOBS_PER_DAY = 5;
+
+/** A workspace may generate only from its own sites; Kenly's own workspace from any public site. */
+export function siteAllowed(url: string, slug: string, hosts: string[]): boolean {
+  let host: string;
+  try {
+    const u = new URL(url);
+    if (u.protocol !== "https:") return false;
+    host = u.hostname.toLowerCase();
+  } catch {
+    return false;
+  }
+  if (slug === "kenly") return true;
+  return hosts.some((h) => host === h || host.endsWith(`.${h}`));
+}
+
+/** The quiz's active questions in Kenly Markdown, so kenly-qgen avoids repeating them. */
+function existingMarkdown(rows: { level: string; question_text: string; options: string[] }[]): string {
+  return rows.map((q, i) => `## [${q.level}] q${i + 1}\n${q.question_text}\n${q.options.map((o) => `- [ ] ${o}`).join("\n")}\n`).join("\n");
+}
+
+function jobView(j: { id: string; status: string; url: string; created_at: Date; markdown: string | null; report: unknown; error: string | null }): GenerateJob {
+  return {
+    id: j.id,
+    status: j.status as GenerateJob["status"],
+    url: j.url,
+    created_at: j.created_at.toISOString(),
+    markdown: j.markdown,
+    report: (j.report as Record<string, unknown> | null) ?? null,
+    error: j.error,
+  };
+}
+
+admin.post("/quizzes/:id/generate", zValidator("json", GenerateBody, validationHook), async (c) => {
+  const { QGEN_API_URL, QGEN_API_TOKEN } = c.env;
+  if (!QGEN_API_URL || !QGEN_API_TOKEN) throw new ApiError(503, "not_configured", "Generation is not set up on this server");
+  const body = c.req.valid("json");
+  const sql = c.var.sql;
+  const [q] = await sql<{ id: string; tenant_id: string; slug: string; title: string; tenant_slug: string }[]>`
+    select q.id, q.tenant_id, q.slug, q.title, t.slug as tenant_slug
+    from quizzes q join tenants t on t.id = q.tenant_id where q.id = ${c.req.param("id") ?? ""}`;
+  if (!q) throw notFound("Quiz not found");
+  await requireRole(c, q.tenant_id, ["owner", "admin"]);
+
+  const products = await sql<{ domain: string | null; allowed_origins: string[] | null }[]>`
+    select domain, allowed_origins from products where tenant_id = ${q.tenant_id}`;
+  const hosts = new Set<string>();
+  for (const p of products) {
+    if (p.domain) hosts.add(p.domain.toLowerCase());
+    for (const o of p.allowed_origins ?? []) {
+      try { hosts.add(new URL(o).hostname.toLowerCase().replace(/^www\./, "")); } catch { /* skip */ }
+    }
+  }
+  if (!siteAllowed(body.url, q.tenant_slug, [...hosts])) {
+    throw forbidden("Generate from your own site: its domain must be one of your workspace's allowed domains");
+  }
+  const [row] = await sql<{ n: number }[]>`
+    select count(*)::int as n from qgen_jobs where tenant_id = ${q.tenant_id} and created_at > now() - interval '24 hours'`;
+  if ((row?.n ?? 0) >= GENERATE_JOBS_PER_DAY) throw tooMany(`Up to ${GENERATE_JOBS_PER_DAY} generations a day per workspace`);
+
+  const existing = await sql<{ level: string; question_text: string; options: string[] }[]>`
+    select level, question_text, options from questions where quiz_id = ${q.id} and status = 'active' order by created_at limit 500`;
+  const res = await c.var.deps.fetch(`${QGEN_API_URL.replace(/\/$/, "")}/jobs`, {
+    method: "POST",
+    headers: { authorization: `Bearer ${QGEN_API_TOKEN}`, "content-type": "application/json" },
+    body: JSON.stringify({
+      url: body.url,
+      kind: body.kind,
+      subject: body.subject || q.title,
+      prefix: q.slug.replace(/[^a-z0-9-]/g, "").slice(0, 24) || "gen",
+      counts: body.counts,
+      products: body.products,
+      existing_markdown: existingMarkdown(existing),
+    }),
+  });
+  if (!res.ok) throw new ApiError(502, "upstream", `The generator refused the job (HTTP ${res.status})`);
+  const { id } = (await res.json()) as { id: string };
+  const [job] = await sql<Parameters<typeof jobView>[0][]>`
+    insert into qgen_jobs (id, tenant_id, quiz_id, created_by, url, kind)
+    values (${id}, ${q.tenant_id}, ${q.id}, ${c.var.userId!}, ${body.url}, ${body.kind})
+    returning id, status, url, created_at, markdown, report, error`;
+  await sql`insert into audit_log (tenant_id, actor, action, target, detail)
+    values (${q.tenant_id}, ${c.var.userId!}, 'questions.generate', ${q.id}, ${sql.json({ url: body.url, kind: body.kind, job: id })})`;
+  return c.json(jobView(job!), 202);
+});
+
+admin.get("/generate/:id", async (c) => {
+  const sql = c.var.sql;
+  const [job] = await sql<(Parameters<typeof jobView>[0] & { tenant_id: string })[]>`
+    select id, tenant_id, status, url, created_at, markdown, report, error from qgen_jobs where id = ${c.req.param("id") ?? ""}`;
+  if (!job) throw notFound("No such job");
+  await requireRole(c, job.tenant_id, ["owner", "admin", "viewer"]);
+  if (job.status !== "running" || !c.env.QGEN_API_URL || !c.env.QGEN_API_TOKEN) return c.json(jobView(job));
+
+  const res = await c.var.deps.fetch(`${c.env.QGEN_API_URL.replace(/\/$/, "")}/jobs/${encodeURIComponent(job.id)}`, {
+    headers: { authorization: `Bearer ${c.env.QGEN_API_TOKEN}` },
+  });
+  if (!res.ok) return c.json(jobView(job));
+  const r = (await res.json()) as { status: string; markdown?: string; report?: unknown; error?: string };
+  if (r.status === "running") return c.json(jobView(job));
+  const [done] = await sql<Parameters<typeof jobView>[0][]>`
+    update qgen_jobs set status = ${r.status === "done" ? "done" : "failed"}, markdown = ${r.markdown ?? null},
+      report = ${r.report ? sql.json(r.report as never) : null}, error = ${r.error?.slice(0, 500) ?? null}, finished_at = now()
+    where id = ${job.id}
+    returning id, status, url, created_at, markdown, report, error`;
+  return c.json(jobView(done!));
 });

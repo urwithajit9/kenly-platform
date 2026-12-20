@@ -460,6 +460,56 @@ describe("admin, API keys, webhooks and jobs", () => {
     expect(r).toMatchObject({ verified: true, method: "dns" });
   });
 
+  it("drafts questions from the workspace's own docs through kenly-qgen", async () => {
+    const qgen = { QGEN_API_URL: "https://qgen.test", QGEN_API_TOKEN: "qgen-token" };
+    const body = { url: "https://acme.example.com/docs", subject: "Acme", counts: [3, 3, 3] };
+    // Not configured: a clear 503.
+    expect((await req(`/v1/admin/quizzes/${QUIZ_ID}/generate`, { body, token: jwt })).status).toBe(503);
+    // Someone else's site: refused before anything is sent.
+    const other = await req(`/v1/admin/quizzes/${QUIZ_ID}/generate`, { body: { ...body, url: "https://docs.evnx.dev" }, token: jwt, env: qgen });
+    expect(other.status).toBe(403);
+    expect(outbound.some((o) => o.url.startsWith("https://qgen.test"))).toBe(false);
+
+    let sent: Record<string, unknown> = {};
+    let status = "running";
+    fakeFetch = async (u, init) => {
+      if (u === "https://qgen.test/jobs") {
+        expect((init?.headers as Record<string, string>).authorization).toBe("Bearer qgen-token");
+        sent = JSON.parse(String(init?.body));
+        return Response.json({ id: "fc-123" });
+      }
+      if (u === "https://qgen.test/jobs/fc-123")
+        return Response.json(status === "running" ? { status } : { status: "done", markdown: "## [Beginner] acme-b01\nQ?\n- [x] a\n- [ ] b", report: { passed: 1 } });
+      return new Response("");
+    };
+    const started = await req(`/v1/admin/quizzes/${QUIZ_ID}/generate`, { body, token: jwt, env: qgen });
+    expect(started.status).toBe(202);
+    expect(await started.json()).toMatchObject({ id: "fc-123", status: "running", markdown: null });
+    // The generator gets the quiz's existing questions, to avoid repeats, and the requested counts.
+    expect(sent).toMatchObject({ url: "https://acme.example.com/docs", kind: "tool", counts: [3, 3, 3] });
+    expect(String(sent.existing_markdown)).toMatch(/^## \[(Beginner|Expert|Master)\] q1/);
+
+    expect(await (await req("/v1/admin/generate/fc-123", { token: jwt, env: qgen })).json()).toMatchObject({ status: "running" });
+    status = "done";
+    const done = (await (await req("/v1/admin/generate/fc-123", { token: jwt, env: qgen })).json()) as { status: string; markdown: string };
+    expect(done.status).toBe("done");
+    expect(done.markdown).toContain("acme-b01");
+    // Stored: later reads don't call the generator again.
+    fakeFetch = async () => { throw new Error("should not be called"); };
+    expect(await (await req("/v1/admin/generate/fc-123", { token: jwt, env: qgen })).json()).toMatchObject({ status: "done" });
+    expect((await req("/v1/admin/generate/fc-nope", { token: jwt, env: qgen })).status).toBe(404);
+  });
+
+  it("limits generation to a few jobs a day per workspace", async () => {
+    const qgen = { QGEN_API_URL: "https://qgen.test", QGEN_API_TOKEN: "t" };
+    let n = 0;
+    fakeFetch = async () => Response.json({ id: `fc-limit-${++n}` });
+    await sql`delete from qgen_jobs`;
+    const body = { url: "https://acme.example.com/docs" };
+    for (let i = 0; i < 5; i++) expect((await req(`/v1/admin/quizzes/${QUIZ_ID}/generate`, { body, token: jwt, env: qgen })).status).toBe(202);
+    expect((await req(`/v1/admin/quizzes/${QUIZ_ID}/generate`, { body, token: jwt, env: qgen })).status).toBe(429);
+  });
+
   it("delivers signed webhooks and retries failures", async () => {
     await sql`insert into webhook_endpoints (tenant_id, url, secret) values (${TENANT_ID}, 'https://hooks.example.com/dp', 'whsec')`;
     const s = await start("Beginner");

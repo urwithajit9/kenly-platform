@@ -141,6 +141,17 @@ export function buildOpenApi() {
     responses: { 200: json(z.object({ status: z.number().int() })), 403: err("Not a member") },
   });
   r.registerPath({
+    method: "post", path: "/v1/admin/quizzes/{id}/generate", summary: "Draft questions for a quiz from a docs site (kenly-qgen)",
+    security: [{ adminJwt: [] }],
+    request: { params: z.object({ id: z.string().uuid() }), body: { content: { "application/json": { schema: S.GenerateBody } } } },
+    responses: { 202: json(S.GenerateJob, "Started"), 403: err("Not an editor, or not your site"), 429: err("Daily limit reached"), 503: err("Generation is not configured") },
+  });
+  r.registerPath({
+    method: "get", path: "/v1/admin/generate/{id}", summary: "Follow a generation job; the draft Markdown when done",
+    security: [{ adminJwt: [] }], request: { params: z.object({ id: z.string() }) },
+    responses: { 200: json(S.GenerateJob), 403: err("Not a member"), 404: err("No such job") },
+  });
+  r.registerPath({
     method: "get", path: "/v1/leads", summary: "Export leads with an API key", security: [{ apiKey: [] }],
     request: { query: z.object({ since: z.string().optional() }) },
     responses: { 200: json(z.object({ items: z.array(S.LeadExportItem) })), 401: err("Bad key") },

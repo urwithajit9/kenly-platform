@@ -14,6 +14,9 @@ export interface Bindings {
   TURNSTILE_SECRET?: string;
   TURNSTILE_SITE_KEY?: string;
   RESEND_API_KEY?: string;
+  /** kenly-qgen job API (Modal), e.g. https://<ws>--kenly-qgen-api.us-east.modal.run, and its bearer token. */
+  QGEN_API_URL?: string;
+  QGEN_API_TOKEN?: string;
   EMAIL_FROM?: string;
   ALERT_EMAIL?: string;
   WEB_ORIGIN: string;
