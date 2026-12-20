@@ -136,3 +136,16 @@ describe("Supabase auth email templates", () => {
     expect(t.email_change.html).toContain("{{ .NewEmail }}");
   });
 });
+
+
+describe("generation site check", () => {
+  it("allows only the workspace's own hosts (and subdomains), https only; Kenly's own workspace may use any", async () => {
+    const { siteAllowed } = await import("../src/routes/admin");
+    expect(siteAllowed("https://docs.acme.dev/start", "acme", ["acme.dev"])).toBe(true);
+    expect(siteAllowed("https://acme.dev", "acme", ["acme.dev"])).toBe(true);
+    expect(siteAllowed("https://evilacme.dev", "acme", ["acme.dev"])).toBe(false);
+    expect(siteAllowed("http://acme.dev", "acme", ["acme.dev"])).toBe(false);
+    expect(siteAllowed("https://docs.evnx.dev", "kenly", [])).toBe(true);
+    expect(siteAllowed("not a url", "kenly", [])).toBe(false);
+  });
+});

@@ -354,3 +354,26 @@ export const SitemapResponse = z
   })
   .openapi("SitemapResponse");
 export type SitemapResponse = z.infer<typeof SitemapResponse>;
+
+/** Plan 7 phase B: draft questions from a docs site with kenly-qgen. */
+export const GenerateBody = z
+  .object({
+    url: z.string().url().max(500).refine((u) => u.startsWith("https://"), "An https:// address"),
+    kind: z.enum(["tool", "domain"]).default("tool"),
+    subject: z.string().max(120).default(""),
+    counts: z.tuple([z.number().int().min(0).max(60), z.number().int().min(0).max(60), z.number().int().min(0).max(60)]).default([15, 24, 30]),
+    products: z.array(z.string().max(40)).max(20).default([]),
+  })
+  .openapi("GenerateBody");
+export const GenerateJob = z
+  .object({
+    id: z.string(),
+    status: z.enum(["running", "done", "failed"]),
+    url: z.string(),
+    created_at: z.string(),
+    markdown: z.string().nullable(),
+    report: z.record(z.string(), z.unknown()).nullable(),
+    error: z.string().nullable(),
+  })
+  .openapi("GenerateJob");
+export type GenerateJob = z.infer<typeof GenerateJob>;

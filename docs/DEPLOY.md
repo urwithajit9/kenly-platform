@@ -133,3 +133,16 @@ npx wrangler deploy
 - **Badge PNGs:** rendered by the `badge-png` Edge Function and kept in the R2 bucket `kenly-badge-images` under `badge/<code>/<hash>.png`. When the drawing changes (revoked, sponsor ends), the hash changes and a new image is rendered. If the function is down, the API serves the SVG for five minutes. To render in the Worker instead (Workers Paid), remove `PNG_RENDER_URL` from `wrangler.toml`.
 - **Restore a backup:** download the `.enc` file, then run `openssl enc -d -aes-256-cbc -pbkdf2 -iter 200000 -in kenly-<date>.dump.enc -out kenly.dump -pass env:BACKUP_PASSPHRASE`, then `pg_restore --no-owner -d <target> kenly.dump`.
 - **Staging:** set `KENLY_ENV=staging` with the staging project's values. Everything gets a `-staging` suffix and the `staging.kenly.dev` hosts.
+
+## Question generation (kenly-qgen, plan 7)
+
+The admin's **Questions → Generate from docs** calls the kenly-qgen job API on Modal. Set two Worker secrets once:
+
+```bash
+cd apps/api
+printf '%s' 'https://<workspace>--kenly-qgen-api.us-east.modal.run' | npx wrangler secret put QGEN_API_URL
+# the token from kenly-qgen's .env, without printing it:
+(cd ../../../kenly-qgen && evnx get KENLY_QGEN_API_TOKEN --reveal) | npx wrangler secret put QGEN_API_TOKEN
+```
+
+Without them the button answers "Generation is not set up on this server". A workspace can generate only from its own allowed domains (Kenly's own workspace from any site), up to 5 runs a day; jobs and their drafts are kept in `qgen_jobs`.
