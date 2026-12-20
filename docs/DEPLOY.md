@@ -146,3 +146,11 @@ printf '%s' 'https://<workspace>--kenly-qgen-api.us-east.modal.run' | npx wrangl
 ```
 
 Without them the button answers "Generation is not set up on this server". A workspace can generate only from its own allowed domains (Kenly's own workspace from any site), up to 5 runs a day; jobs and their drafts are kept in `qgen_jobs`.
+
+## Kenly's own quizzes: the admin is the source of truth
+
+Kenly's workspace is the first user of its own admin. `content/kenly-quizzes/*.md` only bootstraps it:
+`pnpm seed:kenly` creates missing quizzes and adds questions whose id isn't there yet, and never changes
+what was edited, retired or re-configured in the admin. New questions (hand-written, or drafted with
+**Questions → Generate from docs**) are reviewed and imported in the admin.
+`KENLY_SEED_OVERWRITE=1 pnpm seed:kenly` restores the files over the database: a deliberate reset only.

@@ -789,6 +789,27 @@ describe("kenly skills", () => {
     const { seedKenly } = await import("../../../scripts/seed-kenly");
     await seedKenly(sql, () => {});
     await seedKenly(sql, () => {}); // running again changes nothing
+    // The admin is the source of truth: a re-run never undoes an edit, a retirement or a setting.
+    const [edited] = await sql<{ id: string; quiz_id: string }[]>`
+      select q.id, q.quiz_id from questions q join quizzes z on z.id = q.quiz_id
+      join tenants t on t.id = z.tenant_id where t.slug = 'kenly' and z.slug = 'docker' order by q.external_id limit 2`;
+    await sql`update questions set question_text = 'Edited in the admin?' where id = ${edited!.id}`;
+    await sql`update questions set status = 'retired' where quiz_id = ${edited!.quiz_id} and id <> ${edited!.id}
+      and id = (select id from questions where quiz_id = ${edited!.quiz_id} and id <> ${edited!.id} order by external_id limit 1)`;
+    await sql`update quizzes set title = 'Docker (admin title)' where id = ${edited!.quiz_id}`;
+    const logs: string[] = [];
+    await seedKenly(sql, (l) => logs.push(l));
+    const [after] = await sql<{ question_text: string }[]>`select question_text from questions where id = ${edited!.id}`;
+    expect(after!.question_text).toBe("Edited in the admin?");
+    const [retired] = await sql<{ n: number }[]>`select count(*)::int as n from questions where quiz_id = ${edited!.quiz_id} and status = 'retired'`;
+    expect(retired!.n).toBe(1);
+    const [title] = await sql<{ title: string }[]>`select title from quizzes where id = ${edited!.quiz_id}`;
+    expect(title!.title).toBe("Docker (admin title)");
+    expect(logs.find((l) => l.includes("kenly/docker"))).toMatch(/0 new question\(s\) added/);
+    // An explicit reset restores the files.
+    await seedKenly(sql, () => {}, undefined, true);
+    const [reset] = await sql<{ question_text: string }[]>`select question_text from questions where id = ${edited!.id}`;
+    expect(reset!.question_text).not.toBe("Edited in the admin?");
     const meta = (await (await req("/v1/quizzes/kenly/git-essentials")).json()) as { modules: Record<string, boolean>; tracks: { questions: number }[]; listed: boolean };
     expect(meta.modules).toEqual({ leads: false, badges: true, sponsors: true });
     expect(meta.tracks.map((t) => t.questions)).toEqual([4, 5, 6]);
