@@ -2,7 +2,7 @@
 begin;
 create extension if not exists pgtap with schema extensions;
 set search_path = public, extensions;
-select plan(11);
+select plan(12);
 
 insert into auth.users (id, email) values
   ('aaaaaaaa-0000-4000-8000-0000000000c1', 'host@example.com'),
@@ -52,6 +52,7 @@ select throws_ok($$ insert into host_placements (tenant_id, quiz_id, headline, c
   select host, private, 'Try Hosty', 'Go', 'https://hosty.dev' from ids $$, '22023', null, 'an unlisted quiz of another workspace cannot');
 select throws_ok($$ update host_placements set next_quiz_ids = array[(select private from ids)] $$, '22023', null, 'nor be a next badge');
 select throws_ok($$ update host_placements set next_quiz_ids = array[(select listed from ids)] $$, '22023', null, 'a quiz is not its own next badge');
+select throws_ok($$ update host_placements set cta_value = 'javascript:alert(1)' $$, '23514', null, 'a link must be https');
 select lives_ok($$ update host_placements set status = 'paused' $$, 'other edits are fine');
 select is((select count(*)::int from host_placements where status = 'paused'), 1, 'and are saved');
 

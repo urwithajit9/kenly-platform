@@ -1,0 +1,25 @@
+{
+  "name": "@kenly/vitepress",
+  "version": "0.1.0",
+  "description": "Kenly quizzes in VitePress: config helper, <KenlyQuiz> component and an optional corner nudge (needs vitepress >=1, vue >=3.3)",
+  "type": "module",
+  "main": "src/index.js",
+  "types": "src/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./src/index.d.ts",
+      "default": "./src/index.js"
+    },
+    "./theme": {
+      "types": "./src/theme.d.ts",
+      "default": "./src/theme.js"
+    }
+  },
+  "files": [
+    "src"
+  ],
+  "license": "MIT",
+  "scripts": {
+    "test": "node --test test/*.test.js"
+  }
+}

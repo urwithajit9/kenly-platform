@@ -1,0 +1,25 @@
+{
+  "name": "@kenly/docusaurus",
+  "version": "0.1.0",
+  "description": "Kenly quizzes in Docusaurus: loads the widget on every page, adds <KenlyQuiz> for MDX and an optional corner nudge (needs @docusaurus/core >=3, react >=18)",
+  "type": "module",
+  "main": "src/index.js",
+  "types": "src/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./src/index.d.ts",
+      "default": "./src/index.js"
+    },
+    "./KenlyQuiz": {
+      "types": "./src/KenlyQuiz.d.ts",
+      "default": "./src/KenlyQuiz.js"
+    }
+  },
+  "files": [
+    "src"
+  ],
+  "license": "MIT",
+  "scripts": {
+    "test": "node --test test/*.test.js"
+  }
+}
