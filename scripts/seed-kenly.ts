@@ -1,7 +1,12 @@
-// Create or update Kenly's own seed quizzes (content/kenly-quizzes). Badges and sponsored
-// offers from the marketplace are on; Leads is off. Safe to run again: questions are matched by id.
-//   KENLY_DATABASE_URL=postgres://... [KENLY_OWNER_EMAIL=you@example.com] pnpm seed:kenly
+// Bootstrap Kenly's own quizzes from content/kenly-quizzes. Badges and sponsored offers from the
+// marketplace are on; Leads is off.
+//   KENLY_DATABASE_URL=postgres://... [KENLY_OWNER_EMAIL=you@example.com] [KENLY_SEED_OVERWRITE=1] pnpm seed:kenly
 // KENLY_OWNER_EMAIL (an existing Kenly account) makes that person an owner, so the quizzes can be edited in the admin.
+//
+// ⚠️ The admin is the source of truth for Kenly's quizzes (Kenly's workspace is its own first user).
+// By default this script only ADDS: new quizzes, and questions whose id is not there yet. It never
+// changes a quiz's title, description or settings, never rewrites a question and never re-activates
+// one retired in the admin. KENLY_SEED_OVERWRITE=1 restores the files over the database (a reset).
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import postgres from "postgres";
@@ -15,7 +20,12 @@ type Manifest = {
 
 const dir = join(import.meta.dirname, "../content/kenly-quizzes");
 
-export async function seedKenly(sql: postgres.Sql, log: (s: string) => void = console.log, ownerEmail?: string) {
+export async function seedKenly(
+  sql: postgres.Sql,
+  log: (s: string) => void = console.log,
+  ownerEmail?: string,
+  overwrite = false,
+) {
   const m = JSON.parse(readFileSync(join(dir, "quizzes.json"), "utf8")) as Manifest;
   const [t] = await sql<{ id: string }[]>`
     insert into tenants (name, slug, products) values (${m.tenant.name}, ${m.tenant.slug}, '{skills}')
@@ -42,24 +52,52 @@ export async function seedKenly(sql: postgres.Sql, log: (s: string) => void = co
       const have = questions.filter((x) => x.level === level).length;
       if (have < n * POOL_MULTIPLIER) throw new Error(`${q.file}: ${level} has ${have}, needs ${n * POOL_MULTIPLIER}`);
     }
-    const [quiz] = await sql<{ id: string }[]>`
-      insert into quizzes (tenant_id, product_id, title, description, slug, config, modules, sponsor_sources)
-      values (${tenantId}, ${p!.id}, ${q.title}, ${q.description}, ${q.slug}, ${sql.json(config)},
-        '{"leads": false, "badges": true, "sponsors": true}', 'marketplace')
-      on conflict (tenant_id, slug) do update set title = excluded.title, description = excluded.description, config = excluded.config
-      returning id`;
+    const [quiz] = overwrite
+      ? await sql<{ id: string; created: boolean }[]>`
+          insert into quizzes (tenant_id, product_id, title, description, slug, config, modules, sponsor_sources)
+          values (${tenantId}, ${p!.id}, ${q.title}, ${q.description}, ${q.slug}, ${sql.json(config)},
+            '{"leads": false, "badges": true, "sponsors": true}', 'marketplace')
+          on conflict (tenant_id, slug) do update set title = excluded.title, description = excluded.description, config = excluded.config
+          returning id, (xmax = 0) as created`
+      : await sql<{ id: string; created: boolean }[]>`
+          with ins as (
+            insert into quizzes (tenant_id, product_id, title, description, slug, config, modules, sponsor_sources)
+            values (${tenantId}, ${p!.id}, ${q.title}, ${q.description}, ${q.slug}, ${sql.json(config)},
+              '{"leads": false, "badges": true, "sponsors": true}', 'marketplace')
+            on conflict (tenant_id, slug) do nothing
+            returning id, true as created)
+          select id, created from ins
+          union all
+          select id, false from quizzes where tenant_id = ${tenantId} and slug = ${q.slug} and not exists (select 1 from ins)`;
+    let added = 0;
     for (const x of questions) {
-      await sql`
-        insert into questions (tenant_id, quiz_id, external_id, level, question_text, options, correct_index, explanation, product_hook, topics)
-        values (${tenantId}, ${quiz!.id}, ${x.external_id}, ${x.level}, ${x.question_text}, ${sql.json(x.options)},
-          ${x.correct_index}, ${x.explanation}, ${x.product_hook}, ${x.topics})
-        on conflict (quiz_id, external_id) do update set level = excluded.level, question_text = excluded.question_text,
-          options = excluded.options, correct_index = excluded.correct_index, explanation = excluded.explanation,
-          topics = excluded.topics, status = 'active'`;
+      const r = overwrite
+        ? await sql`
+            insert into questions (tenant_id, quiz_id, external_id, level, question_text, options, correct_index, explanation, product_hook, topics)
+            values (${tenantId}, ${quiz!.id}, ${x.external_id}, ${x.level}, ${x.question_text}, ${sql.json(x.options)},
+              ${x.correct_index}, ${x.explanation}, ${x.product_hook}, ${x.topics})
+            on conflict (quiz_id, external_id) do update set level = excluded.level, question_text = excluded.question_text,
+              options = excluded.options, correct_index = excluded.correct_index, explanation = excluded.explanation,
+              topics = excluded.topics, status = 'active'
+            returning 1`
+        : await sql`
+            insert into questions (tenant_id, quiz_id, external_id, level, question_text, options, correct_index, explanation, product_hook, topics)
+            values (${tenantId}, ${quiz!.id}, ${x.external_id}, ${x.level}, ${x.question_text}, ${sql.json(x.options)},
+              ${x.correct_index}, ${x.explanation}, ${x.product_hook}, ${x.topics})
+            on conflict do nothing
+            returning 1`;
+      added += r.length;
     }
-    await sql`update quizzes set status = 'published', published_at = coalesce(published_at, now()), directory_status = 'listed'
-      where id = ${quiz!.id}`;
-    log(`${m.tenant.slug}/${q.slug}: ${questions.length} questions, published and listed`);
+    // Publish what this script created; a quiz the admin has unpublished stays unpublished.
+    if (quiz!.created || overwrite) {
+      await sql`update quizzes set status = 'published', published_at = coalesce(published_at, now()), directory_status = 'listed'
+        where id = ${quiz!.id}`;
+    }
+    log(
+      overwrite
+        ? `${m.tenant.slug}/${q.slug}: ${questions.length} questions restored from the file, published and listed`
+        : `${m.tenant.slug}/${q.slug}: ${quiz!.created ? "created, published and listed; " : ""}${added} new question(s) added, existing ones left as they are`,
+    );
   }
   return tenantId;
 }
@@ -71,5 +109,5 @@ if (import.meta.url === `file://${process.argv[1]}`) {
     process.exit(2);
   }
   const sql = postgres(url, { max: 1, onnotice: () => {} });
-  seedKenly(sql, console.log, process.env.KENLY_OWNER_EMAIL).then(() => sql.end(), async (e) => (console.error((e as Error).message), await sql.end(), process.exit(1)));
+  seedKenly(sql, console.log, process.env.KENLY_OWNER_EMAIL, process.env.KENLY_SEED_OVERWRITE === "1").then(() => sql.end(), async (e) => (console.error((e as Error).message), await sql.end(), process.exit(1)));
 }
