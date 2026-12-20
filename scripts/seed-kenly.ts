@@ -28,8 +28,8 @@ export async function seedKenly(
 ) {
   const m = JSON.parse(readFileSync(join(dir, "quizzes.json"), "utf8")) as Manifest;
   const [t] = await sql<{ id: string }[]>`
-    insert into tenants (name, slug, products) values (${m.tenant.name}, ${m.tenant.slug}, '{skills}')
-    on conflict (slug) do update set name = excluded.name returning id`;
+    insert into tenants (name, slug, products, max_quizzes) values (${m.tenant.name}, ${m.tenant.slug}, '{skills}', null)
+    on conflict (slug) do update set name = excluded.name, max_quizzes = null returning id`;
   const tenantId = t!.id;
   if (ownerEmail) {
     const added = await sql`insert into tenant_members (tenant_id, user_id, role)

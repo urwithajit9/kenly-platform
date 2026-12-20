@@ -154,3 +154,13 @@ Kenly's workspace is the first user of its own admin. `content/kenly-quizzes/*.m
 what was edited, retired or re-configured in the admin. New questions (hand-written, or drafted with
 **Questions → Generate from docs**) are reviewed and imported in the admin.
 `KENLY_SEED_OVERWRITE=1 pnpm seed:kenly` restores the files over the database: a deliberate reset only.
+
+## Quizzes per workspace
+
+A workspace may have **3** live quizzes (draft or published; archived ones don't count), enough for one product's tool, its topic and one more. Kenly's own workspace is unlimited. The database enforces it (`tenants.max_quizzes`, trigger `quizzes_limit`), and the admin shows "2 of 3 quizzes". Workspaces can't change their own limit. To change one:
+
+```sql
+update tenants set max_quizzes = 5 where slug = '<workspace>';     -- or null for unlimited
+```
+
+`pnpm seed:kenly` keeps Kenly's workspace unlimited.
