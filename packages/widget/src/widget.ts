@@ -126,6 +126,10 @@ export class KenlyQuiz extends HTMLElement {
 
   connectedCallback() {
     this.applyTheme();
+    // An inline quiz holds its place while it loads, so the page doesn't jump when it appears.
+    if (this.displayMode === "inline" && !this.meta) {
+      this.paint(`<div class="skel" role="status" aria-label="Loading quiz"><i></i><i></i><i class="w"></i><i class="w"></i></div>`);
+    }
     this.load();
   }
   attributeChangedCallback() {

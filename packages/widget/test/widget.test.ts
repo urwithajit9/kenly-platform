@@ -229,6 +229,14 @@ describe("<kenly-quiz>", () => {
     expect([el.getAttribute("mode"), el.getAttribute("api"), el.getAttribute("quiz")]).toEqual(["page", "https://api.test", "acme/env"]);
   });
 
+  it("holds its place with a loading card until the quiz arrives", async () => {
+    const el = mount();
+    expect($(el, ".skel").getAttribute("role")).toBe("status");
+    await tick();
+    expect(el.shadowRoot!.querySelector(".skel")).toBeNull();
+    expect($(el, "h2").textContent).toBe("Env <Mastery>");
+  });
+
   it("falls back to a hosted link when the API fails", async () => {
     vi.stubGlobal("fetch", async () => new Response("", { status: 500 }));
     const el = mount();
