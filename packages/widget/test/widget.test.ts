@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { flagHtml, nudgeAllowed, nudgeSnooze } from "../src/widget";
+import { buttonFill, flagHtml, nudgeAllowed, nudgeSnooze } from "../src/widget";
 
 const meta = { tenant: "acme", tenant_name: "Acme", quiz: "env", title: "Env <Mastery>", description: null, product_name: "Env", product_url: "https://x", brand_color: "#4F46E5", logo_url: null, tracks: [{ track: "Beginner", questions: 2 }], pass_mark: 80, turnstile_site_key: null, listed: true };
 const start = { session_id: "11111111-1111-4111-8111-111111111111", token: "kns_x", expires_at: "", total: 2, questions: [
@@ -227,6 +227,16 @@ describe("<kenly-quiz>", () => {
     el.api = "https://api.test";
     el.quiz = "acme/env";
     expect([el.getAttribute("mode"), el.getAttribute("api"), el.getAttribute("quiz")]).toEqual(["page", "https://api.test", "acme/env"]);
+  });
+
+  it("colours buttons and links with a site's accent, dark enough for white text", () => {
+    expect(buttonFill("#B4461C")).toBe("#b4461c");          // already readable: unchanged
+    const f = buttonFill("#E8652A");                          // too light for white text: darkened
+    expect(f).not.toBe("#e8652a");
+    const el = mount();
+    el.setAttribute("accent", "#E8652A");
+    expect(el.style.getPropertyValue("--kn-link")).toBe("#E8652A");
+    expect(el.style.getPropertyValue("--kn-fill")).toBe(f);
   });
 
   it("holds its place with a loading card until the quiz arrives", async () => {

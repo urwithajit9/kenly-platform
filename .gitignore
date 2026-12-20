@@ -12,3 +12,5 @@ coverage
 *.bak
 .evnx/
 supabase/.temp/
+supabase/.branches/
+supabase/.temp/

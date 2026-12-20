@@ -17,6 +17,20 @@ declare global {
 }
 
 /** Why a flagged attempt cannot earn a badge, and when to try again (in the reader's time zone). */
+/** Relative luminance of a #rrggbb colour (WCAG). */
+function luminance(hex: string) {
+  const [r, g, b] = [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16) / 255)
+    .map((v) => (v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4)) as [number, number, number];
+  return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+}
+/** The accent, darkened just enough for white button text to read (contrast at least 4.5:1). */
+export function buttonFill(hex: string): string {
+  let [r, g, b] = [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16)) as [number, number, number];
+  const css = () => "#" + [r, g, b].map((v) => Math.round(v).toString(16).padStart(2, "0")).join("");
+  for (let n = 0; n < 40 && 1.05 / (luminance(css()) + 0.05) < 4.5; n++) [r, g, b] = [r * 0.94, g * 0.94, b * 0.94];
+  return css();
+}
+
 export function flagHtml(r: Pick<CompleteResponse, "flagged" | "flag_info">, now = new Date()): string {
   if (!r.flagged) return "";
   const f = r.flag_info;
@@ -140,7 +154,14 @@ export class KenlyQuiz extends HTMLElement {
     const t = this.getAttribute("theme") ?? "auto";
     this.setAttribute("data-theme", t);
     const accent = this.getAttribute("accent") ?? this.meta?.brand_color;
-    if (accent && /^#[0-9a-f]{6}$/i.test(accent)) this.style.setProperty("--kn-accent", accent);
+    if (accent && /^#[0-9a-f]{6}$/i.test(accent)) {
+      // The accent colours highlights and filled buttons. Links take it only when the site
+      // sets it (it picks one per theme); a product's single brand colour may not read as
+      // link text on the dark theme.
+      this.style.setProperty("--kn-accent", accent);
+      this.style.setProperty("--kn-fill", buttonFill(accent));
+      if (this.getAttribute("accent")) this.style.setProperty("--kn-link", accent);
+    }
   }
 
   private emit(name: string, detail: unknown = {}) {
