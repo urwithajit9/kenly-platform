@@ -458,6 +458,28 @@ describe("admin, API keys, webhooks and jobs", () => {
     fakeFetch = async (u) => (u.includes("dns-query") ? Response.json({ Answer: [{ data: `"${p!.domain_token}"` }] }) : new Response(""));
     const r = (await (await req(`/v1/admin/products/${p!.id}/verify-domain`, { body: {}, token: jwt })).json()) as { verified: boolean; method: string };
     expect(r).toMatchObject({ verified: true, method: "dns" });
+    // Later reads show how and when; a recheck that finds nothing keeps it verified.
+    fakeFetch = async () => new Response("");
+    const again = (await (await req(`/v1/admin/products/${p!.id}/verify-domain`, { body: {}, token: jwt })).json()) as Record<string, unknown>;
+    expect(again).toMatchObject({ verified: true, method: "dns", found_now: null });
+    expect(String(again.verified_at)).toMatch(/^\d{4}-/);
+    const re = (await (await req(`/v1/admin/products/${p!.id}/verify-domain?recheck=1`, { body: {}, token: jwt })).json()) as Record<string, unknown>;
+    expect(re).toMatchObject({ verified: true, method: "dns", found_now: false });
+  });
+
+  it("checks that a product address answers, following redirects, public https only", async () => {
+    fakeFetch = async (u) =>
+      u === "https://acme.example.com/"
+        ? new Response(null, { status: 301, headers: { location: "https://www.acme.example.com/" } })
+        : u === "https://www.acme.example.com/"
+          ? new Response("ok", { status: 200 })
+          : new Response("gone", { status: 404 });
+    const check = async (url: string) =>
+      (await (await req("/v1/admin/check-url", { body: { tenant_id: TENANT_ID, url }, token: jwt })).json()) as Record<string, unknown>;
+    expect(await check("https://acme.example.com/")).toMatchObject({ ok: true, status: 200, final_url: "https://www.acme.example.com/", error: null });
+    expect(await check("https://acme.example.com/missing")).toMatchObject({ ok: false, status: 404 });
+    expect(await check("http://acme.example.com/")).toMatchObject({ ok: false, error: "Use a public https:// address" });
+    expect(await check("https://127.0.0.1/")).toMatchObject({ ok: false, status: null });
   });
 
   it("drafts questions from the workspace's own docs through kenly-qgen", async () => {
@@ -479,17 +501,28 @@ describe("admin, API keys, webhooks and jobs", () => {
         return Response.json({ id: "fc-123" });
       }
       if (u === "https://qgen.test/jobs/fc-123")
-        return Response.json(status === "running" ? { status } : { status: "done", markdown: "## [Beginner] acme-b01\nQ?\n- [x] a\n- [ ] b", report: { passed: 1 } });
+        return Response.json(
+          status === "running"
+            ? { status, progress: { elapsed_s: 42, steps: [{ key: "collect", label: "Read the docs", state: "active", done: 12, total: 96 }] } }
+            : { status: "done", markdown: "## [Beginner] acme-b01\nQ?\n- [x] a\n- [ ] b", report: { passed: 1 } },
+        );
       return new Response("");
     };
-    const started = await req(`/v1/admin/quizzes/${QUIZ_ID}/generate`, { body, token: jwt, env: qgen });
+    const started = await req(`/v1/admin/quizzes/${QUIZ_ID}/generate`, { body: { ...body, fresh: true }, token: jwt, env: qgen });
     expect(started.status).toBe(202);
     expect(await started.json()).toMatchObject({ id: "fc-123", status: "running", markdown: null });
     // The generator gets the quiz's existing questions, to avoid repeats, and the requested counts.
-    expect(sent).toMatchObject({ url: "https://acme.example.com/docs", kind: "tool", counts: [3, 3, 3] });
+    expect(sent).toMatchObject({ url: "https://acme.example.com/docs", kind: "tool", counts: [3, 3, 3], fresh: true });
     expect(String(sent.existing_markdown)).toMatch(/^## \[(Beginner|Expert|Master)\] q1/);
 
-    expect(await (await req("/v1/admin/generate/fc-123", { token: jwt, env: qgen })).json()).toMatchObject({ status: "running" });
+    // While it runs: the generator's steps, passed through.
+    expect(await (await req("/v1/admin/generate/fc-123", { token: jwt, env: qgen })).json()).toMatchObject({
+      status: "running",
+      progress: { elapsed_s: 42, steps: [{ key: "collect", state: "active", done: 12, total: 96 }] },
+    });
+    // The quiz's recent runs, without their Markdown: a reload finds the job again.
+    const list = (await (await req(`/v1/admin/quizzes/${QUIZ_ID}/generate`, { token: jwt, env: qgen })).json()) as { jobs: { id: string; markdown: unknown; kind: string }[] };
+    expect(list.jobs[0]).toMatchObject({ id: "fc-123", kind: "tool", markdown: null });
     status = "done";
     const done = (await (await req("/v1/admin/generate/fc-123", { token: jwt, env: qgen })).json()) as { status: string; markdown: string };
     expect(done.status).toBe("done");

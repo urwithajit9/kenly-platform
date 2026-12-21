@@ -1,7 +1,7 @@
 // Admin actions that need server-side secrets or outbound requests. Everything else in the
 // admin app goes straight to Supabase under RLS.
 import { zValidator } from "@hono/zod-validator";
-import { ApiKeyCreateBody, GenerateBody, type GenerateJob } from "@kenly/shared";
+import { ApiKeyCreateBody, CheckUrlBody, GenerateBody, type GenerateJob, GenerateProgress } from "@kenly/shared";
 import { Hono } from "hono";
 import type { Context } from "hono";
 import type { AppEnv } from "../env";
@@ -46,19 +46,77 @@ export async function checkDomain(f: typeof fetch, domain: string, token: string
 }
 
 admin.post("/products/:id/verify-domain", async (c) => {
-  const [p] = await c.var.sql<{ tenant_id: string; domain: string; domain_token: string; domain_verified_at: Date | null }[]>`
-    select tenant_id, domain, domain_token, domain_verified_at from products where id = ${(c.req.param("id") ?? "")}`;
+  // ?recheck=1 looks again even when the domain is already proven (after moving DNS hosts, say).
+  // A recheck that finds nothing keeps the domain verified: Kenly never un-verifies on its own.
+  const recheck = c.req.query("recheck") === "1";
+  const [p] = await c.var.sql<{ tenant_id: string; domain: string; domain_token: string; domain_verified_at: Date | null; domain_verify_method: string | null }[]>`
+    select tenant_id, domain, domain_token, domain_verified_at, domain_verify_method from products where id = ${(c.req.param("id") ?? "")}`;
   if (!p) throw notFound("Product not found");
   await requireRole(c, p.tenant_id, ["owner", "admin"]);
-  if (p.domain_verified_at) return c.json({ verified: true, method: null, token: p.domain_token });
+  const view = (verified_at: Date | null, method: string | null, found_now: boolean | null) => ({
+    verified: !!verified_at,
+    method,
+    token: p.domain_token,
+    verified_at: verified_at ? verified_at.toISOString() : null,
+    found_now,
+  });
+  if (p.domain_verified_at && !recheck) return c.json(view(p.domain_verified_at, p.domain_verify_method, null));
   const method = await checkDomain(c.var.deps.fetch, p.domain, p.domain_token);
-  if (method) {
-    await c.var.sql`update products set domain_verified_at = now() where id = ${(c.req.param("id") ?? "")}`;
-    await c.var.sql`insert into audit_log (tenant_id, actor, action, target, detail)
-      values (${p.tenant_id}, ${c.var.userId!}, 'product.domain_verified', ${p.domain}, ${c.var.sql.json({ method })})`;
-  }
-  return c.json({ verified: !!method, method, token: p.domain_token });
+  if (!method) return c.json(view(p.domain_verified_at, p.domain_verify_method, false));
+  const [row] = await c.var.sql<{ domain_verified_at: Date }[]>`
+    update products set domain_verified_at = now(), domain_verify_method = ${method}
+    where id = ${(c.req.param("id") ?? "")} returning domain_verified_at`;
+  await c.var.sql`insert into audit_log (tenant_id, actor, action, target, detail)
+    values (${p.tenant_id}, ${c.var.userId!}, ${recheck ? "product.domain_rechecked" : "product.domain_verified"}, ${p.domain}, ${c.var.sql.json({ method })})`;
+  return c.json(view(row!.domain_verified_at, method, true));
 });
+
+/**
+ * Is a product address reachable? A quick check for the Setup form: follows up to 5 redirects,
+ * https only, public names only, 8 s timeout. Returns the final address and status, never the page.
+ */
+admin.post("/check-url", zValidator("json", CheckUrlBody, validationHook), async (c) => {
+  const { tenant_id, url } = c.req.valid("json");
+  await requireRole(c, tenant_id, ["owner", "admin"]);
+  const started = Date.now();
+  let current = url;
+  for (let hop = 0; hop <= 5; hop++) {
+    if (!publicHttps(current)) return c.json({ ok: false, status: null, final_url: current, ms: Date.now() - started, error: "Use a public https:// address" });
+    let res: Response;
+    try {
+      res = await c.var.deps.fetch(current, {
+        method: "GET",
+        redirect: "manual",
+        headers: { "user-agent": "KenlyBot/0.1 (+https://kenly.dev/bot)", accept: "text/html,*/*" },
+        signal: AbortSignal.timeout(8000),
+      });
+    } catch (e) {
+      const timeout = e instanceof Error && /timeout|abort/i.test(e.name + e.message);
+      return c.json({ ok: false, status: null, final_url: current, ms: Date.now() - started, error: timeout ? "No answer within 8 seconds" : "Could not connect" });
+    }
+    const loc = res.headers.get("location");
+    if (res.status >= 300 && res.status < 400 && loc) {
+      current = new URL(loc, current).toString();
+      continue;
+    }
+    return c.json({ ok: res.status >= 200 && res.status < 400, status: res.status, final_url: current, ms: Date.now() - started, error: null });
+  }
+  return c.json({ ok: false, status: null, final_url: current, ms: Date.now() - started, error: "Too many redirects" });
+});
+
+/** https, a dotted public-looking host, no IP literals or local names (the fetch itself can't reach private networks from a Worker). */
+export function publicHttps(u: string): boolean {
+  let x: URL;
+  try {
+    x = new URL(u);
+  } catch {
+    return false;
+  }
+  const h = x.hostname.toLowerCase();
+  if (x.protocol !== "https:" || !h.includes(".")) return false;
+  if (/^\[|^\d+\.\d+\.\d+\.\d+$/.test(h)) return false;
+  return !/(^|\.)(localhost|local|internal|lan|home|test|invalid|example)$/.test(h);
+}
 
 admin.post("/api-keys", zValidator("json", ApiKeyCreateBody, validationHook), async (c) => {
   const { tenant_id, name } = c.req.valid("json");
@@ -103,12 +161,28 @@ function existingMarkdown(rows: { level: string; question_text: string; options:
   return rows.map((q, i) => `## [${q.level}] q${i + 1}\n${q.question_text}\n${q.options.map((o) => `- [ ] ${o}`).join("\n")}\n`).join("\n");
 }
 
-function jobView(j: { id: string; status: string; url: string; created_at: Date; markdown: string | null; report: unknown; error: string | null }): GenerateJob {
+type JobRow = {
+  id: string;
+  status: string;
+  url: string;
+  kind: string;
+  created_at: Date;
+  finished_at: Date | null;
+  markdown: string | null;
+  report: unknown;
+  error: string | null;
+};
+const JOB_COLS = "id, status, url, kind, created_at, finished_at, markdown, report, error";
+
+function jobView(j: JobRow, progress: GenerateJob["progress"] = null): GenerateJob {
   return {
     id: j.id,
     status: j.status as GenerateJob["status"],
     url: j.url,
+    kind: j.kind as GenerateJob["kind"],
     created_at: j.created_at.toISOString(),
+    finished_at: j.finished_at ? j.finished_at.toISOString() : null,
+    progress,
     markdown: j.markdown,
     report: (j.report as Record<string, unknown> | null) ?? null,
     error: j.error,
@@ -155,23 +229,35 @@ admin.post("/quizzes/:id/generate", zValidator("json", GenerateBody, validationH
       counts: body.counts,
       products: body.products,
       existing_markdown: existingMarkdown(existing),
+      fresh: body.fresh,
     }),
   });
   if (!res.ok) throw new ApiError(502, "upstream", `The generator refused the job (HTTP ${res.status})`);
   const { id } = (await res.json()) as { id: string };
-  const [job] = await sql<Parameters<typeof jobView>[0][]>`
+  const [job] = await sql<JobRow[]>`
     insert into qgen_jobs (id, tenant_id, quiz_id, created_by, url, kind)
     values (${id}, ${q.tenant_id}, ${q.id}, ${c.var.userId!}, ${body.url}, ${body.kind})
-    returning id, status, url, created_at, markdown, report, error`;
+    returning ${sql.unsafe(JOB_COLS)}`;
   await sql`insert into audit_log (tenant_id, actor, action, target, detail)
     values (${q.tenant_id}, ${c.var.userId!}, 'questions.generate', ${q.id}, ${sql.json({ url: body.url, kind: body.kind, job: id })})`;
   return c.json(jobView(job!), 202);
 });
 
+admin.get("/quizzes/:id/generate", async (c) => {
+  const sql = c.var.sql;
+  const [q] = await sql<{ id: string; tenant_id: string }[]>`select id, tenant_id from quizzes where id = ${c.req.param("id") ?? ""}`;
+  if (!q) throw notFound("Quiz not found");
+  await requireRole(c, q.tenant_id, ["owner", "admin", "viewer"]);
+  const rows = await sql<JobRow[]>`
+    select ${sql.unsafe(JOB_COLS.replace("markdown", "null::text as markdown"))} from qgen_jobs
+    where quiz_id = ${q.id} order by created_at desc limit 10`;
+  return c.json({ jobs: rows.map((r) => jobView(r)) });
+});
+
 admin.get("/generate/:id", async (c) => {
   const sql = c.var.sql;
-  const [job] = await sql<(Parameters<typeof jobView>[0] & { tenant_id: string })[]>`
-    select id, tenant_id, status, url, created_at, markdown, report, error from qgen_jobs where id = ${c.req.param("id") ?? ""}`;
+  const [job] = await sql<(JobRow & { tenant_id: string })[]>`
+    select tenant_id, ${sql.unsafe(JOB_COLS)} from qgen_jobs where id = ${c.req.param("id") ?? ""}`;
   if (!job) throw notFound("No such job");
   await requireRole(c, job.tenant_id, ["owner", "admin", "viewer"]);
   if (job.status !== "running" || !c.env.QGEN_API_URL || !c.env.QGEN_API_TOKEN) return c.json(jobView(job));
@@ -180,12 +266,15 @@ admin.get("/generate/:id", async (c) => {
     headers: { authorization: `Bearer ${c.env.QGEN_API_TOKEN}` },
   });
   if (!res.ok) return c.json(jobView(job));
-  const r = (await res.json()) as { status: string; markdown?: string; report?: unknown; error?: string };
-  if (r.status === "running") return c.json(jobView(job));
-  const [done] = await sql<Parameters<typeof jobView>[0][]>`
+  const r = (await res.json()) as { status: string; markdown?: string; report?: unknown; error?: string; progress?: unknown };
+  if (r.status === "running") {
+    const p = GenerateProgress.safeParse(r.progress);
+    return c.json(jobView(job, p.success ? p.data : null));
+  }
+  const [done] = await sql<JobRow[]>`
     update qgen_jobs set status = ${r.status === "done" ? "done" : "failed"}, markdown = ${r.markdown ?? null},
       report = ${r.report ? sql.json(r.report as never) : null}, error = ${r.error?.slice(0, 500) ?? null}, finished_at = now()
     where id = ${job.id}
-    returning id, status, url, created_at, markdown, report, error`;
+    returning ${sql.unsafe(JOB_COLS)}`;
   return c.json(jobView(done!));
 });

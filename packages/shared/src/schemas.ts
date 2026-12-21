@@ -325,7 +325,14 @@ export const BeaconBody = z
 export const ReportBody = z.object({ reason: z.string().min(3).max(500) }).openapi("ReportBody");
 
 export const DomainCheckResponse = z
-  .object({ verified: z.boolean(), method: z.enum(["dns", "meta"]).nullable(), token: z.string() })
+  .object({
+    verified: z.boolean(),
+    method: z.enum(["dns", "meta"]).nullable(),
+    token: z.string(),
+    verified_at: z.string().nullable(),
+    /** Only on a recheck (?recheck=1): whether the record or tag was found just now. */
+    found_now: z.boolean().nullable(),
+  })
   .openapi("DomainCheckResponse");
 
 export const ApiKeyCreateBody = z
@@ -363,17 +370,53 @@ export const GenerateBody = z
     subject: z.string().max(120).default(""),
     counts: z.tuple([z.number().int().min(0).max(60), z.number().int().min(0).max(60), z.number().int().min(0).max(60)]).default([15, 24, 30]),
     products: z.array(z.string().max(40)).max(20).default([]),
+    /** Read every page again instead of reusing the generator's copy from the last 24 h. */
+    fresh: z.boolean().default(false),
   })
   .openapi("GenerateBody");
+/** One step of a running generation, as kenly-qgen reports it. */
+export const GenerateStep = z
+  .object({
+    key: z.string(),
+    label: z.string(),
+    state: z.enum(["waiting", "active", "done"]),
+    done: z.number().int().optional(),
+    total: z.number().int().nullable().optional(),
+    note: z.string().optional(),
+  })
+  .openapi("GenerateStep");
+export const GenerateProgress = z
+  .object({ elapsed_s: z.number(), steps: z.array(GenerateStep) })
+  .openapi("GenerateProgress");
 export const GenerateJob = z
   .object({
     id: z.string(),
     status: z.enum(["running", "done", "failed"]),
     url: z.string(),
+    kind: z.enum(["tool", "domain"]),
     created_at: z.string(),
+    finished_at: z.string().nullable(),
+    /** While running: the steps so far. Not stored. */
+    progress: GenerateProgress.nullable(),
     markdown: z.string().nullable(),
     report: z.record(z.string(), z.unknown()).nullable(),
     error: z.string().nullable(),
   })
   .openapi("GenerateJob");
 export type GenerateJob = z.infer<typeof GenerateJob>;
+export type GenerateProgress = z.infer<typeof GenerateProgress>;
+export const GenerateJobList = z.object({ jobs: z.array(GenerateJob) }).openapi("GenerateJobList");
+
+/** Setup's "is this address reachable?" check. */
+export const CheckUrlBody = z
+  .object({ tenant_id: z.string().uuid(), url: z.string().url().max(500) })
+  .openapi("CheckUrlBody");
+export const CheckUrlResult = z
+  .object({
+    ok: z.boolean(),
+    status: z.number().int().nullable(),
+    final_url: z.string(),
+    ms: z.number().int(),
+    error: z.string().nullable(),
+  })
+  .openapi("CheckUrlResult");

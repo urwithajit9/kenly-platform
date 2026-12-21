@@ -2,7 +2,7 @@
 begin;
 create extension if not exists pgtap with schema extensions;
 set search_path = public, extensions;
-select plan(10);
+select plan(13);
 
 insert into auth.users (id, email) values ('cccccccc-0000-4000-8000-0000000000d1', 'limit@example.com');
 
@@ -40,6 +40,15 @@ select pg_temp.as_owner();
 select throws_ok($$ update quizzes set status = 'draft' where slug = 'q1' $$, 'P0001', null,
   'bringing an archived quiz back counts too');
 select lives_ok($$ update quizzes set title = 'Renamed' where slug = 'q2' $$, 'editing a live quiz is not limited');
+
+-- Restore brings an archived quiz back as a draft, and only when there's room.
+select pg_temp.as_user('cccccccc-0000-4000-8000-0000000000d1');
+select throws_ok($$ select public.restore_quiz((select id from quizzes where slug = 'q1')) $$, 'P0001', null,
+  'restore is refused at the limit');
+select public.archive_quiz((select id from quizzes where slug = 'q4'));
+select lives_ok($$ select public.restore_quiz((select id from quizzes where slug = 'q1')) $$, 'restore works when there is room');
+select pg_temp.as_owner();
+select is((select status from quizzes where slug = 'q1'), 'draft', 'a restored quiz is a draft');
 
 update tenants set max_quizzes = null where slug = 'limited';
 select lives_ok($$ insert into quizzes (tenant_id, product_id, title, slug)

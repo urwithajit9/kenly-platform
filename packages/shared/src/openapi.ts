@@ -126,9 +126,15 @@ export function buildOpenApi() {
     responses: { 204: { description: "Accepted" } },
   });
   r.registerPath({
-    method: "post", path: "/v1/admin/products/{id}/verify-domain", summary: "Check DNS TXT or meta tag domain proof",
-    security: [{ adminJwt: [] }], request: { params: z.object({ id: z.string().uuid() }) },
+    method: "post", path: "/v1/admin/products/{id}/verify-domain", summary: "Check DNS TXT or meta tag domain proof (?recheck=1 to look again)",
+    security: [{ adminJwt: [] }],
+    request: { params: z.object({ id: z.string().uuid() }), query: z.object({ recheck: z.enum(["1"]).optional() }) },
     responses: { 200: json(S.DomainCheckResponse), 403: err("Not a member") },
+  });
+  r.registerPath({
+    method: "post", path: "/v1/admin/check-url", summary: "Is an address reachable? (Setup form)",
+    security: [{ adminJwt: [] }], request: { body: { content: { "application/json": { schema: S.CheckUrlBody } } } },
+    responses: { 200: json(S.CheckUrlResult), 403: err("Not an editor") },
   });
   r.registerPath({
     method: "post", path: "/v1/admin/api-keys", summary: "Create an API key (shown once)",
@@ -147,7 +153,12 @@ export function buildOpenApi() {
     responses: { 202: json(S.GenerateJob, "Started"), 403: err("Not an editor, or not your site"), 429: err("Daily limit reached"), 503: err("Generation is not configured") },
   });
   r.registerPath({
-    method: "get", path: "/v1/admin/generate/{id}", summary: "Follow a generation job; the draft Markdown when done",
+    method: "get", path: "/v1/admin/quizzes/{id}/generate", summary: "A quiz's last 10 generation jobs, newest first (no Markdown)",
+    security: [{ adminJwt: [] }], request: { params: z.object({ id: z.string().uuid() }) },
+    responses: { 200: json(S.GenerateJobList), 403: err("Not a member"), 404: err("Quiz not found") },
+  });
+  r.registerPath({
+    method: "get", path: "/v1/admin/generate/{id}", summary: "Follow a generation job: its steps while running, the draft Markdown when done",
     security: [{ adminJwt: [] }], request: { params: z.object({ id: z.string() }) },
     responses: { 200: json(S.GenerateJob), 403: err("Not a member"), 404: err("No such job") },
   });
