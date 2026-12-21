@@ -458,6 +458,28 @@ describe("admin, API keys, webhooks and jobs", () => {
     fakeFetch = async (u) => (u.includes("dns-query") ? Response.json({ Answer: [{ data: `"${p!.domain_token}"` }] }) : new Response(""));
     const r = (await (await req(`/v1/admin/products/${p!.id}/verify-domain`, { body: {}, token: jwt })).json()) as { verified: boolean; method: string };
     expect(r).toMatchObject({ verified: true, method: "dns" });
+    // Later reads show how and when; a recheck that finds nothing keeps it verified.
+    fakeFetch = async () => new Response("");
+    const again = (await (await req(`/v1/admin/products/${p!.id}/verify-domain`, { body: {}, token: jwt })).json()) as Record<string, unknown>;
+    expect(again).toMatchObject({ verified: true, method: "dns", found_now: null });
+    expect(String(again.verified_at)).toMatch(/^\d{4}-/);
+    const re = (await (await req(`/v1/admin/products/${p!.id}/verify-domain?recheck=1`, { body: {}, token: jwt })).json()) as Record<string, unknown>;
+    expect(re).toMatchObject({ verified: true, method: "dns", found_now: false });
+  });
+
+  it("checks that a product address answers, following redirects, public https only", async () => {
+    fakeFetch = async (u) =>
+      u === "https://acme.example.com/"
+        ? new Response(null, { status: 301, headers: { location: "https://www.acme.example.com/" } })
+        : u === "https://www.acme.example.com/"
+          ? new Response("ok", { status: 200 })
+          : new Response("gone", { status: 404 });
+    const check = async (url: string) =>
+      (await (await req("/v1/admin/check-url", { body: { tenant_id: TENANT_ID, url }, token: jwt })).json()) as Record<string, unknown>;
+    expect(await check("https://acme.example.com/")).toMatchObject({ ok: true, status: 200, final_url: "https://www.acme.example.com/", error: null });
+    expect(await check("https://acme.example.com/missing")).toMatchObject({ ok: false, status: 404 });
+    expect(await check("http://acme.example.com/")).toMatchObject({ ok: false, error: "Use a public https:// address" });
+    expect(await check("https://127.0.0.1/")).toMatchObject({ ok: false, status: null });
   });
 
   it("drafts questions from the workspace's own docs through kenly-qgen", async () => {

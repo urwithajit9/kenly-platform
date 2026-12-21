@@ -325,7 +325,14 @@ export const BeaconBody = z
 export const ReportBody = z.object({ reason: z.string().min(3).max(500) }).openapi("ReportBody");
 
 export const DomainCheckResponse = z
-  .object({ verified: z.boolean(), method: z.enum(["dns", "meta"]).nullable(), token: z.string() })
+  .object({
+    verified: z.boolean(),
+    method: z.enum(["dns", "meta"]).nullable(),
+    token: z.string(),
+    verified_at: z.string().nullable(),
+    /** Only on a recheck (?recheck=1): whether the record or tag was found just now. */
+    found_now: z.boolean().nullable(),
+  })
   .openapi("DomainCheckResponse");
 
 export const ApiKeyCreateBody = z
@@ -399,3 +406,17 @@ export const GenerateJob = z
 export type GenerateJob = z.infer<typeof GenerateJob>;
 export type GenerateProgress = z.infer<typeof GenerateProgress>;
 export const GenerateJobList = z.object({ jobs: z.array(GenerateJob) }).openapi("GenerateJobList");
+
+/** Setup's "is this address reachable?" check. */
+export const CheckUrlBody = z
+  .object({ tenant_id: z.string().uuid(), url: z.string().url().max(500) })
+  .openapi("CheckUrlBody");
+export const CheckUrlResult = z
+  .object({
+    ok: z.boolean(),
+    status: z.number().int().nullable(),
+    final_url: z.string(),
+    ms: z.number().int(),
+    error: z.string().nullable(),
+  })
+  .openapi("CheckUrlResult");

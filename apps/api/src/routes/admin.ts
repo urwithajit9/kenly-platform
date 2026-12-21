@@ -1,7 +1,7 @@
 // Admin actions that need server-side secrets or outbound requests. Everything else in the
 // admin app goes straight to Supabase under RLS.
 import { zValidator } from "@hono/zod-validator";
-import { ApiKeyCreateBody, GenerateBody, type GenerateJob, GenerateProgress } from "@kenly/shared";
+import { ApiKeyCreateBody, CheckUrlBody, GenerateBody, type GenerateJob, GenerateProgress } from "@kenly/shared";
 import { Hono } from "hono";
 import type { Context } from "hono";
 import type { AppEnv } from "../env";
@@ -46,19 +46,77 @@ export async function checkDomain(f: typeof fetch, domain: string, token: string
 }
 
 admin.post("/products/:id/verify-domain", async (c) => {
-  const [p] = await c.var.sql<{ tenant_id: string; domain: string; domain_token: string; domain_verified_at: Date | null }[]>`
-    select tenant_id, domain, domain_token, domain_verified_at from products where id = ${(c.req.param("id") ?? "")}`;
+  // ?recheck=1 looks again even when the domain is already proven (after moving DNS hosts, say).
+  // A recheck that finds nothing keeps the domain verified: Kenly never un-verifies on its own.
+  const recheck = c.req.query("recheck") === "1";
+  const [p] = await c.var.sql<{ tenant_id: string; domain: string; domain_token: string; domain_verified_at: Date | null; domain_verify_method: string | null }[]>`
+    select tenant_id, domain, domain_token, domain_verified_at, domain_verify_method from products where id = ${(c.req.param("id") ?? "")}`;
   if (!p) throw notFound("Product not found");
   await requireRole(c, p.tenant_id, ["owner", "admin"]);
-  if (p.domain_verified_at) return c.json({ verified: true, method: null, token: p.domain_token });
+  const view = (verified_at: Date | null, method: string | null, found_now: boolean | null) => ({
+    verified: !!verified_at,
+    method,
+    token: p.domain_token,
+    verified_at: verified_at ? verified_at.toISOString() : null,
+    found_now,
+  });
+  if (p.domain_verified_at && !recheck) return c.json(view(p.domain_verified_at, p.domain_verify_method, null));
   const method = await checkDomain(c.var.deps.fetch, p.domain, p.domain_token);
-  if (method) {
-    await c.var.sql`update products set domain_verified_at = now() where id = ${(c.req.param("id") ?? "")}`;
-    await c.var.sql`insert into audit_log (tenant_id, actor, action, target, detail)
-      values (${p.tenant_id}, ${c.var.userId!}, 'product.domain_verified', ${p.domain}, ${c.var.sql.json({ method })})`;
-  }
-  return c.json({ verified: !!method, method, token: p.domain_token });
+  if (!method) return c.json(view(p.domain_verified_at, p.domain_verify_method, false));
+  const [row] = await c.var.sql<{ domain_verified_at: Date }[]>`
+    update products set domain_verified_at = now(), domain_verify_method = ${method}
+    where id = ${(c.req.param("id") ?? "")} returning domain_verified_at`;
+  await c.var.sql`insert into audit_log (tenant_id, actor, action, target, detail)
+    values (${p.tenant_id}, ${c.var.userId!}, ${recheck ? "product.domain_rechecked" : "product.domain_verified"}, ${p.domain}, ${c.var.sql.json({ method })})`;
+  return c.json(view(row!.domain_verified_at, method, true));
 });
+
+/**
+ * Is a product address reachable? A quick check for the Setup form: follows up to 5 redirects,
+ * https only, public names only, 8 s timeout. Returns the final address and status, never the page.
+ */
+admin.post("/check-url", zValidator("json", CheckUrlBody, validationHook), async (c) => {
+  const { tenant_id, url } = c.req.valid("json");
+  await requireRole(c, tenant_id, ["owner", "admin"]);
+  const started = Date.now();
+  let current = url;
+  for (let hop = 0; hop <= 5; hop++) {
+    if (!publicHttps(current)) return c.json({ ok: false, status: null, final_url: current, ms: Date.now() - started, error: "Use a public https:// address" });
+    let res: Response;
+    try {
+      res = await c.var.deps.fetch(current, {
+        method: "GET",
+        redirect: "manual",
+        headers: { "user-agent": "KenlyBot/0.1 (+https://kenly.dev/bot)", accept: "text/html,*/*" },
+        signal: AbortSignal.timeout(8000),
+      });
+    } catch (e) {
+      const timeout = e instanceof Error && /timeout|abort/i.test(e.name + e.message);
+      return c.json({ ok: false, status: null, final_url: current, ms: Date.now() - started, error: timeout ? "No answer within 8 seconds" : "Could not connect" });
+    }
+    const loc = res.headers.get("location");
+    if (res.status >= 300 && res.status < 400 && loc) {
+      current = new URL(loc, current).toString();
+      continue;
+    }
+    return c.json({ ok: res.status >= 200 && res.status < 400, status: res.status, final_url: current, ms: Date.now() - started, error: null });
+  }
+  return c.json({ ok: false, status: null, final_url: current, ms: Date.now() - started, error: "Too many redirects" });
+});
+
+/** https, a dotted public-looking host, no IP literals or local names (the fetch itself can't reach private networks from a Worker). */
+export function publicHttps(u: string): boolean {
+  let x: URL;
+  try {
+    x = new URL(u);
+  } catch {
+    return false;
+  }
+  const h = x.hostname.toLowerCase();
+  if (x.protocol !== "https:" || !h.includes(".")) return false;
+  if (/^\[|^\d+\.\d+\.\d+\.\d+$/.test(h)) return false;
+  return !/(^|\.)(localhost|local|internal|lan|home|test|invalid|example)$/.test(h);
+}
 
 admin.post("/api-keys", zValidator("json", ApiKeyCreateBody, validationHook), async (c) => {
   const { tenant_id, name } = c.req.valid("json");

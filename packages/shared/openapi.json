@@ -1332,12 +1332,77 @@
           },
           "token": {
             "type": "string"
+          },
+          "verified_at": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "found_now": {
+            "type": [
+              "boolean",
+              "null"
+            ]
           }
         },
         "required": [
           "verified",
           "method",
-          "token"
+          "token",
+          "verified_at",
+          "found_now"
+        ]
+      },
+      "CheckUrlResult": {
+        "type": "object",
+        "properties": {
+          "ok": {
+            "type": "boolean"
+          },
+          "status": {
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "final_url": {
+            "type": "string"
+          },
+          "ms": {
+            "type": "integer"
+          },
+          "error": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "ok",
+          "status",
+          "final_url",
+          "ms",
+          "error"
+        ]
+      },
+      "CheckUrlBody": {
+        "type": "object",
+        "properties": {
+          "tenant_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "url": {
+            "type": "string",
+            "maxLength": 500,
+            "format": "uri"
+          }
+        },
+        "required": [
+          "tenant_id",
+          "url"
         ]
       },
       "ApiKeyCreateResponse": {
@@ -2627,7 +2692,7 @@
     },
     "/v1/admin/products/{id}/verify-domain": {
       "post": {
-        "summary": "Check DNS TXT or meta tag domain proof",
+        "summary": "Check DNS TXT or meta tag domain proof (?recheck=1 to look again)",
         "security": [
           {
             "adminJwt": []
@@ -2642,6 +2707,17 @@
             "required": true,
             "name": "id",
             "in": "path"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "enum": [
+                "1"
+              ]
+            },
+            "required": false,
+            "name": "recheck",
+            "in": "query"
           }
         ],
         "responses": {
@@ -2657,6 +2733,47 @@
           },
           "403": {
             "description": "Not a member",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/admin/check-url": {
+      "post": {
+        "summary": "Is an address reachable? (Setup form)",
+        "security": [
+          {
+            "adminJwt": []
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CheckUrlBody"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CheckUrlResult"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not an editor",
             "content": {
               "application/json": {
                 "schema": {
