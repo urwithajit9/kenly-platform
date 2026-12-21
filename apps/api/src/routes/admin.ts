@@ -1,7 +1,7 @@
 // Admin actions that need server-side secrets or outbound requests. Everything else in the
 // admin app goes straight to Supabase under RLS.
 import { zValidator } from "@hono/zod-validator";
-import { ApiKeyCreateBody, GenerateBody, type GenerateJob } from "@kenly/shared";
+import { ApiKeyCreateBody, GenerateBody, type GenerateJob, GenerateProgress } from "@kenly/shared";
 import { Hono } from "hono";
 import type { Context } from "hono";
 import type { AppEnv } from "../env";
@@ -103,12 +103,28 @@ function existingMarkdown(rows: { level: string; question_text: string; options:
   return rows.map((q, i) => `## [${q.level}] q${i + 1}\n${q.question_text}\n${q.options.map((o) => `- [ ] ${o}`).join("\n")}\n`).join("\n");
 }
 
-function jobView(j: { id: string; status: string; url: string; created_at: Date; markdown: string | null; report: unknown; error: string | null }): GenerateJob {
+type JobRow = {
+  id: string;
+  status: string;
+  url: string;
+  kind: string;
+  created_at: Date;
+  finished_at: Date | null;
+  markdown: string | null;
+  report: unknown;
+  error: string | null;
+};
+const JOB_COLS = "id, status, url, kind, created_at, finished_at, markdown, report, error";
+
+function jobView(j: JobRow, progress: GenerateJob["progress"] = null): GenerateJob {
   return {
     id: j.id,
     status: j.status as GenerateJob["status"],
     url: j.url,
+    kind: j.kind as GenerateJob["kind"],
     created_at: j.created_at.toISOString(),
+    finished_at: j.finished_at ? j.finished_at.toISOString() : null,
+    progress,
     markdown: j.markdown,
     report: (j.report as Record<string, unknown> | null) ?? null,
     error: j.error,
@@ -155,23 +171,35 @@ admin.post("/quizzes/:id/generate", zValidator("json", GenerateBody, validationH
       counts: body.counts,
       products: body.products,
       existing_markdown: existingMarkdown(existing),
+      fresh: body.fresh,
     }),
   });
   if (!res.ok) throw new ApiError(502, "upstream", `The generator refused the job (HTTP ${res.status})`);
   const { id } = (await res.json()) as { id: string };
-  const [job] = await sql<Parameters<typeof jobView>[0][]>`
+  const [job] = await sql<JobRow[]>`
     insert into qgen_jobs (id, tenant_id, quiz_id, created_by, url, kind)
     values (${id}, ${q.tenant_id}, ${q.id}, ${c.var.userId!}, ${body.url}, ${body.kind})
-    returning id, status, url, created_at, markdown, report, error`;
+    returning ${sql.unsafe(JOB_COLS)}`;
   await sql`insert into audit_log (tenant_id, actor, action, target, detail)
     values (${q.tenant_id}, ${c.var.userId!}, 'questions.generate', ${q.id}, ${sql.json({ url: body.url, kind: body.kind, job: id })})`;
   return c.json(jobView(job!), 202);
 });
 
+admin.get("/quizzes/:id/generate", async (c) => {
+  const sql = c.var.sql;
+  const [q] = await sql<{ id: string; tenant_id: string }[]>`select id, tenant_id from quizzes where id = ${c.req.param("id") ?? ""}`;
+  if (!q) throw notFound("Quiz not found");
+  await requireRole(c, q.tenant_id, ["owner", "admin", "viewer"]);
+  const rows = await sql<JobRow[]>`
+    select ${sql.unsafe(JOB_COLS.replace("markdown", "null::text as markdown"))} from qgen_jobs
+    where quiz_id = ${q.id} order by created_at desc limit 10`;
+  return c.json({ jobs: rows.map((r) => jobView(r)) });
+});
+
 admin.get("/generate/:id", async (c) => {
   const sql = c.var.sql;
-  const [job] = await sql<(Parameters<typeof jobView>[0] & { tenant_id: string })[]>`
-    select id, tenant_id, status, url, created_at, markdown, report, error from qgen_jobs where id = ${c.req.param("id") ?? ""}`;
+  const [job] = await sql<(JobRow & { tenant_id: string })[]>`
+    select tenant_id, ${sql.unsafe(JOB_COLS)} from qgen_jobs where id = ${c.req.param("id") ?? ""}`;
   if (!job) throw notFound("No such job");
   await requireRole(c, job.tenant_id, ["owner", "admin", "viewer"]);
   if (job.status !== "running" || !c.env.QGEN_API_URL || !c.env.QGEN_API_TOKEN) return c.json(jobView(job));
@@ -180,12 +208,15 @@ admin.get("/generate/:id", async (c) => {
     headers: { authorization: `Bearer ${c.env.QGEN_API_TOKEN}` },
   });
   if (!res.ok) return c.json(jobView(job));
-  const r = (await res.json()) as { status: string; markdown?: string; report?: unknown; error?: string };
-  if (r.status === "running") return c.json(jobView(job));
-  const [done] = await sql<Parameters<typeof jobView>[0][]>`
+  const r = (await res.json()) as { status: string; markdown?: string; report?: unknown; error?: string; progress?: unknown };
+  if (r.status === "running") {
+    const p = GenerateProgress.safeParse(r.progress);
+    return c.json(jobView(job, p.success ? p.data : null));
+  }
+  const [done] = await sql<JobRow[]>`
     update qgen_jobs set status = ${r.status === "done" ? "done" : "failed"}, markdown = ${r.markdown ?? null},
       report = ${r.report ? sql.json(r.report as never) : null}, error = ${r.error?.slice(0, 500) ?? null}, finished_at = now()
     where id = ${job.id}
-    returning id, status, url, created_at, markdown, report, error`;
+    returning ${sql.unsafe(JOB_COLS)}`;
   return c.json(jobView(done!));
 });

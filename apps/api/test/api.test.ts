@@ -479,17 +479,28 @@ describe("admin, API keys, webhooks and jobs", () => {
         return Response.json({ id: "fc-123" });
       }
       if (u === "https://qgen.test/jobs/fc-123")
-        return Response.json(status === "running" ? { status } : { status: "done", markdown: "## [Beginner] acme-b01\nQ?\n- [x] a\n- [ ] b", report: { passed: 1 } });
+        return Response.json(
+          status === "running"
+            ? { status, progress: { elapsed_s: 42, steps: [{ key: "collect", label: "Read the docs", state: "active", done: 12, total: 96 }] } }
+            : { status: "done", markdown: "## [Beginner] acme-b01\nQ?\n- [x] a\n- [ ] b", report: { passed: 1 } },
+        );
       return new Response("");
     };
-    const started = await req(`/v1/admin/quizzes/${QUIZ_ID}/generate`, { body, token: jwt, env: qgen });
+    const started = await req(`/v1/admin/quizzes/${QUIZ_ID}/generate`, { body: { ...body, fresh: true }, token: jwt, env: qgen });
     expect(started.status).toBe(202);
     expect(await started.json()).toMatchObject({ id: "fc-123", status: "running", markdown: null });
     // The generator gets the quiz's existing questions, to avoid repeats, and the requested counts.
-    expect(sent).toMatchObject({ url: "https://acme.example.com/docs", kind: "tool", counts: [3, 3, 3] });
+    expect(sent).toMatchObject({ url: "https://acme.example.com/docs", kind: "tool", counts: [3, 3, 3], fresh: true });
     expect(String(sent.existing_markdown)).toMatch(/^## \[(Beginner|Expert|Master)\] q1/);
 
-    expect(await (await req("/v1/admin/generate/fc-123", { token: jwt, env: qgen })).json()).toMatchObject({ status: "running" });
+    // While it runs: the generator's steps, passed through.
+    expect(await (await req("/v1/admin/generate/fc-123", { token: jwt, env: qgen })).json()).toMatchObject({
+      status: "running",
+      progress: { elapsed_s: 42, steps: [{ key: "collect", state: "active", done: 12, total: 96 }] },
+    });
+    // The quiz's recent runs, without their Markdown: a reload finds the job again.
+    const list = (await (await req(`/v1/admin/quizzes/${QUIZ_ID}/generate`, { token: jwt, env: qgen })).json()) as { jobs: { id: string; markdown: unknown; kind: string }[] };
+    expect(list.jobs[0]).toMatchObject({ id: "fc-123", kind: "tool", markdown: null });
     status = "done";
     const done = (await (await req("/v1/admin/generate/fc-123", { token: jwt, env: qgen })).json()) as { status: string; markdown: string };
     expect(done.status).toBe("done");

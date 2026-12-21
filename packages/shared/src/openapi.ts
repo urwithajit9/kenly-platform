@@ -147,7 +147,12 @@ export function buildOpenApi() {
     responses: { 202: json(S.GenerateJob, "Started"), 403: err("Not an editor, or not your site"), 429: err("Daily limit reached"), 503: err("Generation is not configured") },
   });
   r.registerPath({
-    method: "get", path: "/v1/admin/generate/{id}", summary: "Follow a generation job; the draft Markdown when done",
+    method: "get", path: "/v1/admin/quizzes/{id}/generate", summary: "A quiz's last 10 generation jobs, newest first (no Markdown)",
+    security: [{ adminJwt: [] }], request: { params: z.object({ id: z.string().uuid() }) },
+    responses: { 200: json(S.GenerateJobList), 403: err("Not a member"), 404: err("Quiz not found") },
+  });
+  r.registerPath({
+    method: "get", path: "/v1/admin/generate/{id}", summary: "Follow a generation job: its steps while running, the draft Markdown when done",
     security: [{ adminJwt: [] }], request: { params: z.object({ id: z.string() }) },
     responses: { 200: json(S.GenerateJob), 403: err("Not a member"), 404: err("No such job") },
   });

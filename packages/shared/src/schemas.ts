@@ -363,17 +363,39 @@ export const GenerateBody = z
     subject: z.string().max(120).default(""),
     counts: z.tuple([z.number().int().min(0).max(60), z.number().int().min(0).max(60), z.number().int().min(0).max(60)]).default([15, 24, 30]),
     products: z.array(z.string().max(40)).max(20).default([]),
+    /** Read every page again instead of reusing the generator's copy from the last 24 h. */
+    fresh: z.boolean().default(false),
   })
   .openapi("GenerateBody");
+/** One step of a running generation, as kenly-qgen reports it. */
+export const GenerateStep = z
+  .object({
+    key: z.string(),
+    label: z.string(),
+    state: z.enum(["waiting", "active", "done"]),
+    done: z.number().int().optional(),
+    total: z.number().int().nullable().optional(),
+    note: z.string().optional(),
+  })
+  .openapi("GenerateStep");
+export const GenerateProgress = z
+  .object({ elapsed_s: z.number(), steps: z.array(GenerateStep) })
+  .openapi("GenerateProgress");
 export const GenerateJob = z
   .object({
     id: z.string(),
     status: z.enum(["running", "done", "failed"]),
     url: z.string(),
+    kind: z.enum(["tool", "domain"]),
     created_at: z.string(),
+    finished_at: z.string().nullable(),
+    /** While running: the steps so far. Not stored. */
+    progress: GenerateProgress.nullable(),
     markdown: z.string().nullable(),
     report: z.record(z.string(), z.unknown()).nullable(),
     error: z.string().nullable(),
   })
   .openapi("GenerateJob");
 export type GenerateJob = z.infer<typeof GenerateJob>;
+export type GenerateProgress = z.infer<typeof GenerateProgress>;
+export const GenerateJobList = z.object({ jobs: z.array(GenerateJob) }).openapi("GenerateJobList");
