@@ -533,6 +533,41 @@ describe("admin, API keys, webhooks and jobs", () => {
     expect((await req("/v1/admin/generate/fc-nope", { token: jwt, env: qgen })).status).toBe(404);
   });
 
+  it("keeps a run's status true: refreshed in the list, real finish time, and no run left 'running' forever", async () => {
+    const qgen = { QGEN_API_URL: "https://qgen.test", QGEN_API_TOKEN: "t" };
+    await sql`delete from qgen_jobs`;
+    const add = (id: string, ago: string) => sql`
+      insert into qgen_jobs (id, tenant_id, quiz_id, created_by, url, kind, created_at)
+      values (${id}, ${TENANT_ID}, ${QUIZ_ID}, ${userId}, 'https://acme.example.com/docs', 'tool', now() - ${ago}::interval)`;
+    await add("fc-done", "20 minutes");
+    await add("fc-old", "4 hours");
+    await add("fc-gone", "1 hour");
+    await add("fc-busy", "5 minutes");
+    fakeFetch = async (u) => {
+      if (u.endsWith("/fc-done"))
+        return Response.json({ status: "done", markdown: "## [Beginner] x\nQ?\n- [x] a\n- [ ] b", report: { passed: 1, finished_at: "2026-12-21T21:40:00+00:00" } });
+      if (u.endsWith("/fc-old")) return Response.json({ status: "running", progress: null });
+      if (u.endsWith("/fc-gone")) return new Response("no such job", { status: 404 });
+      if (u.endsWith("/fc-busy")) return Response.json({ status: "running", progress: null });
+      return new Response("", { status: 500 });
+    };
+    // Opening Recent runs asks the generator about the running ones (up to three).
+    const list = (await (await req(`/v1/admin/quizzes/${QUIZ_ID}/generate`, { token: jwt, env: qgen })).json()) as {
+      jobs: { id: string; status: string; finished_at: string | null; markdown: unknown; error: string | null }[];
+    };
+    const by = Object.fromEntries(list.jobs.map((j) => [j.id, j]));
+    expect(by["fc-busy"]).toMatchObject({ status: "running", finished_at: null });
+    expect(by["fc-done"]).toMatchObject({ status: "done", finished_at: "2026-12-21T21:40:00.000Z", markdown: null });
+    expect(by["fc-gone"]).toMatchObject({ status: "failed", error: "The generator no longer has this run's result" });
+    // fc-old is the 4th running row, so the list leaves it; opening it applies the 3-hour limit.
+    expect(by["fc-old"]!.status).toBe("running");
+    const old = (await (await req("/v1/admin/generate/fc-old", { token: jwt, env: qgen })).json()) as { status: string; error: string };
+    expect(old).toMatchObject({ status: "failed", error: "The run took longer than 3 hours and was stopped" });
+    // The stored result keeps its Markdown for when the run is opened.
+    const [row] = await sql<{ markdown: string }[]>`select markdown from qgen_jobs where id = 'fc-done'`;
+    expect(row!.markdown).toContain("[Beginner]");
+  });
+
   it("limits generation to a few jobs a day per workspace", async () => {
     const qgen = { QGEN_API_URL: "https://qgen.test", QGEN_API_TOKEN: "t" };
     let n = 0;

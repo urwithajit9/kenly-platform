@@ -251,7 +251,15 @@ admin.get("/quizzes/:id/generate", async (c) => {
   const rows = await sql<JobRow[]>`
     select ${sql.unsafe(JOB_COLS.replace("markdown", "null::text as markdown"))} from qgen_jobs
     where quiz_id = ${q.id} order by created_at desc limit 10`;
-  return c.json({ jobs: rows.map((r) => jobView(r)) });
+  // A run stays "running" here until someone asks the generator about it: ask now, for the few that are.
+  const jobs = await Promise.all(
+    rows.map(async (r, i) => {
+      if (r.status !== "running" || i >= REFRESH_IN_LIST) return jobView(r);
+      const fresh = await refreshJob(c, r);
+      return { ...fresh, markdown: null };
+    }),
+  );
+  return c.json({ jobs });
 });
 
 admin.get("/generate/:id", async (c) => {
@@ -260,21 +268,46 @@ admin.get("/generate/:id", async (c) => {
     select tenant_id, ${sql.unsafe(JOB_COLS)} from qgen_jobs where id = ${c.req.param("id") ?? ""}`;
   if (!job) throw notFound("No such job");
   await requireRole(c, job.tenant_id, ["owner", "admin", "viewer"]);
-  if (job.status !== "running" || !c.env.QGEN_API_URL || !c.env.QGEN_API_TOKEN) return c.json(jobView(job));
+  return c.json(await refreshJob(c, job));
+});
 
-  const res = await c.var.deps.fetch(`${c.env.QGEN_API_URL.replace(/\/$/, "")}/jobs/${encodeURIComponent(job.id)}`, {
-    headers: { authorization: `Bearer ${c.env.QGEN_API_TOKEN}` },
-  });
-  if (!res.ok) return c.json(jobView(job));
+/** Runs on Modal stop after 3 hours; past this, a run still "running" here will never report back. */
+const RUN_LIMIT_MS = (3 * 60 + 15) * 60 * 1000;
+const REFRESH_IN_LIST = 3;
+
+/** Asks kenly-qgen about a running job and stores the outcome once it has one. */
+async function refreshJob(c: Context<AppEnv>, job: JobRow): Promise<GenerateJob> {
+  const { QGEN_API_URL, QGEN_API_TOKEN } = c.env;
+  if (job.status !== "running" || !QGEN_API_URL || !QGEN_API_TOKEN) return jobView(job);
+  const sql = c.var.sql;
+  const finish = async (status: "done" | "failed", r: { markdown?: string; report?: unknown; error?: string }) => {
+    // When the run really ended (from its report), not when someone happened to look.
+    const reported = (r.report as { finished_at?: unknown } | undefined)?.finished_at;
+    const ended = typeof reported === "string" && !Number.isNaN(Date.parse(reported)) ? new Date(reported) : new Date();
+    const [row] = await sql<JobRow[]>`
+      update qgen_jobs set status = ${status}, markdown = ${r.markdown ?? null},
+        report = ${r.report ? sql.json(r.report as never) : null}, error = ${r.error?.slice(0, 500) ?? null}, finished_at = ${ended}
+      where id = ${job.id} and status = 'running'
+      returning ${sql.unsafe(JOB_COLS)}`;
+    return jobView(row ?? job);
+  };
+  const tooOld = Date.now() - job.created_at.getTime() > RUN_LIMIT_MS;
+
+  let res: Response;
+  try {
+    res = await c.var.deps.fetch(`${QGEN_API_URL.replace(/\/$/, "")}/jobs/${encodeURIComponent(job.id)}`, {
+      headers: { authorization: `Bearer ${QGEN_API_TOKEN}` },
+    });
+  } catch {
+    return jobView(job); // generator unreachable: try again on the next look
+  }
+  if (res.status === 404) return finish("failed", { error: "The generator no longer has this run's result" });
+  if (!res.ok) return tooOld ? finish("failed", { error: "The run didn't report back within 3 hours" }) : jobView(job);
   const r = (await res.json()) as { status: string; markdown?: string; report?: unknown; error?: string; progress?: unknown };
   if (r.status === "running") {
+    if (tooOld) return finish("failed", { error: "The run took longer than 3 hours and was stopped" });
     const p = GenerateProgress.safeParse(r.progress);
-    return c.json(jobView(job, p.success ? p.data : null));
+    return jobView(job, p.success ? p.data : null);
   }
-  const [done] = await sql<JobRow[]>`
-    update qgen_jobs set status = ${r.status === "done" ? "done" : "failed"}, markdown = ${r.markdown ?? null},
-      report = ${r.report ? sql.json(r.report as never) : null}, error = ${r.error?.slice(0, 500) ?? null}, finished_at = now()
-    where id = ${job.id}
-    returning ${sql.unsafe(JOB_COLS)}`;
-  return c.json(jobView(done!));
-});
+  return finish(r.status === "done" ? "done" : "failed", r);
+}

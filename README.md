@@ -17,13 +17,24 @@ docs/adr/            decision records
 
 ```sh
 pnpm install
-# Postgres 16 with pgTAP on port 54322 (or `supabase start`)
-PGHOST=127.0.0.1 PGPORT=54322 PGUSER=postgres pnpm db:test   # migrations + seed + pgTAP
-pnpm test          # unit, API integration (uses the same Postgres), widget
+supabase start     # Postgres 16 with pgTAP on 127.0.0.1:54322 (or your own on that port)
+
+# Once per machine: the test settings in .env.test (git-ignored; names listed in .env.test.example)
+evnx add custom PGHOST=127.0.0.1 PGPORT=54322 PGUSER=postgres PGPASSWORD=postgres \
+  TEST_PG_ADMIN_URL=postgres://postgres:postgres@127.0.0.1:54322/postgres \
+  --env-name test --example .env.test.example --yes
+
+evnx run --env-name test -- pnpm db:test                            # migrations + seed + pgTAP
+evnx run --env-name test -- pnpm -r --workspace-concurrency=1 test  # unit, API integration, widget
 pnpm size          # widget budget
 pnpm openapi       # regenerate packages/shared/openapi.json
 cp apps/api/.dev.vars.example apps/api/.dev.vars && pnpm --filter @kenly/api dev
 ```
+
+`evnx run` gives the command the values in `.env.test`, ahead of anything exported in your shell, so a
+production `PGPASSWORD` can't reach the tests. Without evnx, set the same variables yourself, e.g.
+`PGHOST=127.0.0.1 PGPORT=54322 PGUSER=postgres PGPASSWORD=postgres pnpm db:test`. CI sets them in
+`.github/workflows/ci.yml` (no password: its Postgres uses trust authentication).
 
 The seed creates tenant `acme` with the published quiz `acme/env-mastery` (69 questions, enough for
 the 3x pool rule on every track).
