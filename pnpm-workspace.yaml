@@ -1,3 +1,5 @@
 packages:
   - apps/*
   - packages/*
+# The Docusaurus, Astro and VitePress packages list those tools as peers; don't install all three here.
+autoInstallPeers: false

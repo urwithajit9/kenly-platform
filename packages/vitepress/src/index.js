@@ -1,8 +1,8 @@
-// @kenly/vitepress: export default withKenly(defineConfig({ … }), { host: "evnx", nudge: { quiz: "kenly/env-and-secrets" } })
+// @kenly-dev/vitepress: export default withKenly(defineConfig({ … }), { host: "evnx", nudge: { quiz: "kenly/env-and-secrets" } })
 import { WIDGET_SRC, nudgeScript } from "./core.js";
 
 export function withKenly(config = {}, options = {}) {
-  if (options.host !== undefined && !/^[a-z0-9-]{2,40}$/.test(options.host)) throw new Error('@kenly/vitepress: host is your Kenly workspace address, like "evnx"');
+  if (options.host !== undefined && !/^[a-z0-9-]{2,40}$/.test(options.host)) throw new Error('@kenly-dev/vitepress: host is your Kenly workspace address, like "evnx"');
   const head = [...(config.head ?? []), ["script", { src: options.src ?? WIDGET_SRC, defer: "" }]];
   if (options.host) head.push(["meta", { name: "kenly-host", content: options.host }]);
   if (options.nudge) head.push(["script", {}, nudgeScript({ host: options.host, ...options.nudge })]);

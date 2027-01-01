@@ -1,4 +1,4 @@
-// @kenly/astro: integrations: [kenly({ host: "evnx", nudge: { quiz: "kenly/env-and-secrets", paths: ["/"] } })]
+// @kenly-dev/astro: integrations: [kenly({ host: "evnx", nudge: { quiz: "kenly/env-and-secrets", paths: ["/"] } })]
 import { WIDGET_SRC, nudgeScript } from "./core.js";
 
 export function loaderScript(src = WIDGET_SRC) {
@@ -6,10 +6,10 @@ export function loaderScript(src = WIDGET_SRC) {
 }
 
 export default function kenly(options = {}) {
-  if (options.host !== undefined && !/^[a-z0-9-]{2,40}$/.test(options.host)) throw new Error('@kenly/astro: host is your Kenly workspace address, like "evnx"');
+  if (options.host !== undefined && !/^[a-z0-9-]{2,40}$/.test(options.host)) throw new Error('@kenly-dev/astro: host is your Kenly workspace address, like "evnx"');
   const nudge = options.nudge ? nudgeScript({ host: options.host, ...options.nudge }) : "";
   return {
-    name: "@kenly/astro",
+    name: "@kenly-dev/astro",
     hooks: {
       "astro:config:setup": ({ injectScript, updateConfig }) => {
         injectScript("head-inline", loaderScript(options.src) + nudge);

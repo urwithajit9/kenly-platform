@@ -1,7 +1,7 @@
 {
-  "name": "@kenly/vitepress",
+  "name": "@kenly-dev/vitepress",
   "version": "0.1.0",
-  "description": "Kenly quizzes in VitePress: config helper, <KenlyQuiz> component and an optional corner nudge (needs vitepress >=1, vue >=3.3)",
+  "description": "Kenly quizzes in VitePress: config helper, <KenlyQuiz> component and an optional corner nudge",
   "type": "module",
   "main": "src/index.js",
   "types": "src/index.d.ts",
@@ -19,7 +19,26 @@
     "src"
   ],
   "license": "MIT",
+  "homepage": "https://kenly.dev",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/urwithajit9/kenly-platform.git",
+    "directory": "packages/vitepress"
+  },
+  "keywords": [
+    "kenly",
+    "quiz",
+    "docs",
+    "vitepress"
+  ],
+  "publishConfig": {
+    "access": "public"
+  },
   "scripts": {
     "test": "node --test test/*.test.js"
+  },
+  "peerDependencies": {
+    "vitepress": ">=1",
+    "vue": ">=3.3"
   }
 }

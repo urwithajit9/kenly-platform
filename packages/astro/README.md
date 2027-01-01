@@ -1,14 +1,14 @@
-# @kenly/astro
+# @kenly-dev/astro
 
 Kenly quizzes in Astro and Starlight.
 
 ```bash
-npm i @kenly/astro
+npm i @kenly-dev/astro
 ```
 
 ```js
 // astro.config.mjs
-import kenly from "@kenly/astro";
+import kenly from "@kenly-dev/astro";
 export default defineConfig({
   integrations: [
     starlight({ /* … */ }),
@@ -20,7 +20,7 @@ export default defineConfig({
 In `.mdx` or `.astro` pages:
 
 ```mdx
-import KenlyQuiz from "@kenly/astro/KenlyQuiz.astro";
+import KenlyQuiz from "@kenly-dev/astro/KenlyQuiz.astro";
 
 <KenlyQuiz quiz="kenly/env-and-secrets" />
 <KenlyQuiz quiz="kenly/docker" mode="modal" label="Test your Docker skills" />

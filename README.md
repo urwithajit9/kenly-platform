@@ -6,10 +6,11 @@ Hand-written backend for Kenly: database, public API, embeddable widget and cont
 apps/api/            Hono API on Cloudflare Workers (Hyperdrive → Supabase Postgres)
 packages/shared/     zod schemas, OpenAPI generation, limits, question upload parser
 packages/widget/     <kenly-quiz> web component (≤ 12 KB gzip, currently ~6 KB)
-packages/react/      @kenly/react wrapper
+packages/react/      @kenly-dev/react wrapper
+packages/{docusaurus,astro,vitepress}/  @kenly-dev plugins for those docs tools (publishing: docs/NPM.md)
 supabase/            migrations, seed, pgTAP tests
 scripts/             db-test.sh, validate-questions.ts, backup.sh
-.github/workflows/   ci.yml, deploy.yml, backup.yml
+.github/workflows/   ci.yml, deploy.yml, release.yml (npm packages), backup.yml
 docs/adr/            decision records
 ```
 

@@ -73,7 +73,7 @@ Load the script once per page (or once in the layout):
 - **Anywhere else**, `host` is ignored and the quiz runs as Kenly's own.
 
 **Framework notes:**
-- **Next.js:** load the script with `next/script` (`strategy="afterInteractive"`) and render the tag from a client component, or use `@kenly/react`.
+- **Next.js:** load the script with `next/script` (`strategy="afterInteractive"`) and render the tag from a client component, or use `@kenly-dev/react`.
 - **MDX:** register a `KenlyQuiz` component once in the shared MDX components.
 - **Content-Security-Policy:** if the site sets one, add `script-src https://cdn.kenly.dev`, `connect-src https://api.kenly.dev` and `img-src https://api.kenly.dev`.
 

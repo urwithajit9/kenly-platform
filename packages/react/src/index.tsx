@@ -1,3 +1,5 @@
+"use client";
+
 import { createElement, useEffect, useRef } from "react";
 
 export interface QuizResult { scorePct: number; band: "<60" | "60-79" | "80+"; passed: boolean; track: string }

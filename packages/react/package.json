@@ -1,10 +1,48 @@
 {
-  "name": "@kenly/react",
-  "version": "1.0.0",
-  "description": "React wrapper for the Kenly <kenly-quiz> element",
+  "name": "@kenly-dev/react",
+  "version": "0.1.0",
+  "description": "React and Next.js component for Kenly quizzes: loads the widget and adds <KenlyQuiz>",
   "type": "module",
-  "main": "src/index.tsx",
-  "peerDependencies": { "react": ">=18" },
-  "scripts": { "typecheck": "tsc -p ." },
-  "devDependencies": { "@types/react": "^19.0.0", "react": "^19.0.0", "typescript": "^5.7.0" }
+  "main": "dist/index.js",
+  "types": "dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    }
+  },
+  "files": [
+    "dist"
+  ],
+  "license": "MIT",
+  "homepage": "https://kenly.dev",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/urwithajit9/kenly-platform.git",
+    "directory": "packages/react"
+  },
+  "keywords": [
+    "kenly",
+    "quiz",
+    "docs",
+    "react"
+  ],
+  "publishConfig": {
+    "access": "public"
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json",
+    "prepack": "pnpm run build",
+    "typecheck": "tsc -p .",
+    "test": "pnpm run build && node --test test/*.test.js"
+  },
+  "peerDependencies": {
+    "react": ">=18"
+  },
+  "devDependencies": {
+    "@types/react": "^19.0.0",
+    "react": "^19.0.0",
+    "react-dom": "^19.0.0",
+    "typescript": "^5.7.0"
+  }
 }

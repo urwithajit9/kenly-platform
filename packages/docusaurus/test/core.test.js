@@ -45,3 +45,8 @@ test("docusaurus plugin: widget in head, nudge after body, host shared with comp
   assert.throws(() => validateOptions({ options: { host: "Bad Host!" } }), /workspace address/);
   assert.throws(() => validateOptions({ options: { nudge: { quiz: "x" } } }), /tenant\/quiz/);
 });
+
+test("validateOptions gives Docusaurus the plugin id it needs", () => {
+  assert.deepEqual(validateOptions({ options: { host: "evnx" } }), { id: "default", host: "evnx" });
+  assert.equal(validateOptions({ options: { id: "second" } }).id, "second");
+});
