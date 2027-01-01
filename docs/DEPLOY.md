@@ -131,7 +131,7 @@ npx wrangler deploy
 - **Rotating the badge signing key:** set the new secret as `k2:<hex>` and move the old one into `BADGE_SIGNING_SECRETS_OLD` (`k1:<hex>`), so existing badges still verify. Never just replace it: every badge would show as altered.
 - **Rotating `CLIENT_HASH_SECRET`:** safe at any time. It only resets rate limits and cooldowns.
 - **Badge PNGs:** rendered by the `badge-png` Edge Function and kept in the R2 bucket `kenly-badge-images` under `badge/<code>/<hash>.png`. When the drawing changes (revoked, sponsor ends), the hash changes and a new image is rendered. If the function is down, the API serves the SVG for five minutes. To render in the Worker instead (Workers Paid), remove `PNG_RENDER_URL` from `wrangler.toml`.
-- **Restore a backup:** download the `.enc` file, then run `openssl enc -d -aes-256-cbc -pbkdf2 -iter 200000 -in kenly-<date>.dump.enc -out kenly.dump -pass env:BACKUP_PASSPHRASE`, then `pg_restore --no-owner -d <target> kenly.dump`.
+- **Restore a backup:** download the `.enc` file, then run `openssl enc -d -aes-256-cbc -pbkdf2 -iter 200000 -in kenly-<date>.dump.enc -out kenly.dump -pass env:BACKUP_PASSPHRASE`, then `pg_restore --no-owner --no-privileges -d <target> kenly.dump`. The passphrase is in the evnx vault `kenly-platform-deploy/production`. The dump has no extensions: in an empty database, first create the schema `extensions` with `pgcrypto`, `pg_trgm` and `uuid-ossp` in it. The error `schema "public" already exists` is harmless. Tested on Dec 31, 2026.
 - **Staging:** set `KENLY_ENV=staging` with the staging project's values. Everything gets a `-staging` suffix and the `staging.kenly.dev` hosts.
 
 ## Question generation (kenly-qgen, plan 7)

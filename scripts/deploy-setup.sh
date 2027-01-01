@@ -234,6 +234,8 @@ do \$\$ begin
   end if;
 end \$\$;
 grant pg_read_all_data to kenly_backup;
+-- pg_dump stops at tables with row-level security (all of auth) unless the role may bypass it.
+alter role kenly_backup bypassrls;
 SQL
   echo "  role kenly_backup ready (new password generated)"
 fi
