@@ -1,7 +1,7 @@
 {
-  "name": "@kenly/astro",
+  "name": "@kenly-dev/astro",
   "version": "0.1.0",
-  "description": "Kenly quizzes in Astro and Starlight: an integration that loads the widget, a <KenlyQuiz> component and an optional corner nudge (needs astro >=4)",
+  "description": "Kenly quizzes in Astro and Starlight: an integration that loads the widget, a <KenlyQuiz> component and an optional corner nudge",
   "type": "module",
   "main": "src/index.js",
   "types": "src/index.d.ts",
@@ -16,7 +16,25 @@
     "src"
   ],
   "license": "MIT",
+  "homepage": "https://kenly.dev",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/urwithajit9/kenly-platform.git",
+    "directory": "packages/astro"
+  },
+  "keywords": [
+    "kenly",
+    "quiz",
+    "docs",
+    "astro"
+  ],
+  "publishConfig": {
+    "access": "public"
+  },
   "scripts": {
     "test": "node --test test/*.test.js"
+  },
+  "peerDependencies": {
+    "astro": ">=4"
   }
 }

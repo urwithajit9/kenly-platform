@@ -1,7 +1,7 @@
 {
-  "name": "@kenly/docusaurus",
+  "name": "@kenly-dev/docusaurus",
   "version": "0.1.0",
-  "description": "Kenly quizzes in Docusaurus: loads the widget on every page, adds <KenlyQuiz> for MDX and an optional corner nudge (needs @docusaurus/core >=3, react >=18)",
+  "description": "Kenly quizzes in Docusaurus: loads the widget on every page, adds <KenlyQuiz> for MDX and an optional corner nudge",
   "type": "module",
   "main": "src/index.js",
   "types": "src/index.d.ts",
@@ -19,7 +19,26 @@
     "src"
   ],
   "license": "MIT",
+  "homepage": "https://kenly.dev",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/urwithajit9/kenly-platform.git",
+    "directory": "packages/docusaurus"
+  },
+  "keywords": [
+    "kenly",
+    "quiz",
+    "docs",
+    "docusaurus"
+  ],
+  "publishConfig": {
+    "access": "public"
+  },
   "scripts": {
     "test": "node --test test/*.test.js"
+  },
+  "peerDependencies": {
+    "@docusaurus/core": ">=3",
+    "react": ">=18"
   }
 }

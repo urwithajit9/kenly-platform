@@ -15,9 +15,11 @@
     "size": "pnpm --filter @kenly/widget size",
     "validate-questions": "tsx scripts/validate-questions.ts",
     "moderate": "tsx scripts/moderate.ts",
-    "auth-emails": "tsx scripts/gen-auth-emails.ts"
+    "auth-emails": "tsx scripts/gen-auth-emails.ts",
+    "changeset": "changeset"
   },
   "devDependencies": {
+    "@changesets/cli": "^3.2.0",
     "postgres": "^3.4.11",
     "tsx": "^4.23.16",
     "typescript": "^5.9.3"

@@ -1,5 +1,5 @@
 // .vitepress/theme/index.js:
-//   import DefaultTheme from "vitepress/theme"; import { KenlyQuiz } from "@kenly/vitepress/theme";
+//   import DefaultTheme from "vitepress/theme"; import { KenlyQuiz } from "@kenly-dev/vitepress/theme";
 //   export default { extends: DefaultTheme, enhanceApp({ app }) { app.component("KenlyQuiz", KenlyQuiz) } };
 import { defineComponent, h } from "vue";
 import { quizAttrs } from "./core.js";

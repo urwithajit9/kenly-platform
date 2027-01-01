@@ -120,13 +120,13 @@ A common use is to reveal a "next steps" section once a reader finishes:
 Install the package:
 
 ```bash
-npm install @kenly/react
+npm install @kenly-dev/react
 ```
 
 Use the component. It loads the widget script for you, so you do not need a `<script>` tag.
 
 ```jsx
-import { KenlyQuiz } from "@kenly/react";
+import { KenlyQuiz } from "@kenly-dev/react";
 
 export default function GitQuiz() {
   return (
@@ -163,7 +163,7 @@ You have two choices. Since Docusaurus pages are React and MDX, the simplest is 
 title: Git basics
 ---
 
-import { KenlyQuiz } from "@kenly/react";
+import { KenlyQuiz } from "@kenly-dev/react";
 
 # Git basics
 
