@@ -1,6 +1,6 @@
 {
   "name": "@kenly-dev/react",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "React and Next.js component for Kenly quizzes: loads the widget and adds <KenlyQuiz>",
   "type": "module",
   "main": "dist/index.js",

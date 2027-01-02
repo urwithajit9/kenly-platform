@@ -1,6 +1,6 @@
 {
   "name": "@kenly-dev/docusaurus",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "Kenly quizzes in Docusaurus: loads the widget on every page, adds <KenlyQuiz> for MDX and an optional corner nudge",
   "type": "module",
   "main": "src/index.js",
