@@ -104,7 +104,7 @@ And one **variable** (Variables tab): `SUPABASE_PROJECT_REF` (the project ID, e.
 
 In kenly-web, under **Settings → Secrets and variables → Actions**:
 
-- **Variables:** `VITE_API_URL=https://api.kenly.dev`, `VITE_WEB_URL=https://kenly.dev`, `VITE_WIDGET_URL=https://cdn.kenly.dev/widget.js`, `VITE_SUPABASE_URL`, `VITE_SUPABASE_ANON_KEY`.
+- **Variables:** `VITE_API_URL=https://api.kenly.dev`, `VITE_WEB_URL=https://kenly.dev`, `VITE_WIDGET_URL=https://cdn.kenly.dev/widget.js`, `VITE_SUPABASE_URL`, `VITE_SUPABASE_PUBLISHABLE_KEY`.
 - **Secrets:** `CLOUDFLARE_API_TOKEN`, `CLOUDFLARE_ACCOUNT_ID`.
 
 Run the **Deploy** workflow, or deploy from your machine:
@@ -112,7 +112,7 @@ Run the **Deploy** workflow, or deploy from your machine:
 ```bash
 cd kenly-web && bun install
 VITE_API_URL=https://api.kenly.dev VITE_WEB_URL=https://kenly.dev VITE_WIDGET_URL=https://cdn.kenly.dev/widget.js \
-VITE_SUPABASE_URL=https://<ref>.supabase.co VITE_SUPABASE_ANON_KEY=<anon> bun run build
+VITE_SUPABASE_URL=https://<ref>.supabase.co VITE_SUPABASE_PUBLISHABLE_KEY=<publishable key> bun run build
 npx wrangler deploy
 ```
 
