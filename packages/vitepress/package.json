@@ -1,6 +1,6 @@
 {
   "name": "@kenly-dev/vitepress",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "Kenly quizzes in VitePress: config helper, <KenlyQuiz> component and an optional corner nudge",
   "type": "module",
   "main": "src/index.js",
